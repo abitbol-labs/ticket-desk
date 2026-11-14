@@ -18,6 +18,12 @@ Ticket-desk runs independently in a container. PostgreSQL provides persistence. 
 
 Use synchronous FastAPI handlers for database operations and synchronous SQLAlchemy sessions. Alembic tracks schema changes. Async database access is not planned for the initial version.
 
+### Current development environment
+
+The FastAPI health endpoint currently runs locally through Uvicorn. Docker Compose runs PostgreSQL 18 as the `db` service, exposing port 5432 on `127.0.0.1`. A named `pgdata` volume is mounted at `/var/lib/postgresql` to preserve development data. The selected Python driver is Psycopg 3, installed with the `psycopg[binary]` extra.
+
+The application does not yet connect to PostgreSQL. Database models, Alembic migrations, application containerization, and the disposable integration-test database setup remain to be implemented. See the [README](../README.md) for current running and testing instructions.
+
 Recommended code boundaries are HTTP request/response handling, workflow rules, and persistence. These boundaries should remain small; the exact module layout is still to be chosen.
 
 ## Data model
@@ -146,7 +152,7 @@ Meaningful integration cases include:
 - Transaction concurrency mechanism and SQLAlchemy session lifetime
 - Pagination edge validation and deterministic sort tie-breaker
 - Whether empty descriptions become null and how nonblank comments are normalized before length validation
-- Container setup, PostgreSQL driver/version, and test-container orchestration
+- Application container setup and test-container orchestration
 - Handling tickets whose consuming application never reports completion
 
 Authentication and a UI are future considerations, not prerequisites for this initial implementation.

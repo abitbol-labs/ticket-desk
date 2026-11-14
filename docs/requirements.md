@@ -1,6 +1,6 @@
 # Requirements
 
-This document records agreed requirements for the initial version. The application is not implemented yet. Unresolved implementation choices are listed in [Design](design.md#open-decisions).
+This document records agreed requirements for the initial version. A tested FastAPI health endpoint and a local PostgreSQL Compose configuration are implemented; ticket workflows and application database integration are still planned. See the [README](../README.md) for current running and testing instructions. Unresolved implementation choices are listed in [Design](design.md#open-decisions).
 
 ## Purpose
 
