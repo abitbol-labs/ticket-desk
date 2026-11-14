@@ -1,6 +1,6 @@
 # Requirements
 
-This document records agreed requirements for the initial version. A tested FastAPI health endpoint and a local PostgreSQL Compose configuration are implemented; ticket workflows and application database integration are still planned. See the [README](../README.md) for current running and testing instructions. Unresolved implementation choices are listed in [Design](design.md#open-decisions).
+This document records agreed requirements for the initial version. A tested FastAPI health endpoint, tested configuration loading, local PostgreSQL Compose configuration, and SQLAlchemy model definitions are implemented. Migrations, database integration tests, and ticket workflows remain planned. See the [README](../README.md) for current running and testing instructions. Unresolved implementation choices are listed in [Design](design.md#open-decisions).
 
 ## Purpose
 
@@ -60,6 +60,8 @@ Actors are unverified labels such as `infra-deployer`, `lior`, or `approval-scri
 
 - Creation and every successful status transition produce a history entry.
 - Each entry records the ticket, event, timestamp, actor, system-generated message, and optional client comment.
+- The event kind is stored as `event_type`; it is explicitly supplied when creating an event.
+- History is ordered oldest first by creation timestamp, with event ID breaking timestamp ties.
 - Closure history records the execution outcome.
 - System messages and client comments are stored separately. When displayed together, the client comment follows the system message.
 - A ticket update and its history insertion succeed or fail together.
