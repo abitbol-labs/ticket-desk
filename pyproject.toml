@@ -1,0 +1,32 @@
+[project]
+name = "ticket-desk"
+version = "0.1.0"
+description = "Ticket Desk is a lightweight, API-first ticketing system for prototyping approval workflows across projects. It tracks ticket decisions, work outcomes, and comments in an audit history."
+readme = "README.md"
+authors = [
+    { name = "Lior Abitbol", email = "lior@liorabitbol.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "alembic>=1.20.1",
+    "fastapi>=0.162.7",
+    "psycopg[binary]>=3.3.9",
+    "pydantic-settings>=2.16.3",
+    "sqlalchemy>=2.1.8",
+    "uvicorn[standard]>=0.54.0",
+]
+
+[project.scripts]
+ticket-desk = "ticket_desk:main"
+
+[build-system]
+requires = ["uv_build>=0.13.6,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.16.0",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.5",
+]
