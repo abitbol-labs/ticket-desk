@@ -88,6 +88,51 @@ def test_settings_environment_overrides_env_file(
     assert settings.db_name == "test_db"
 
 
+@pytest.mark.parametrize(
+    ("env_name", "blank_value"),
+    [
+        ("DB_HOST", ""),        # no space 
+        ("DB_USER", " "),       # 1 blank space
+        ("DB_PASSWORD", "  "),  # 2 blank spaces
+        ("DB_NAME", "   "),     # 3 blank spaces
+    ]
+)
+def test_blank_fields_raise_an_error(
+    env_name: str,
+    blank_value: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Start with valid configuration.
+    values = {
+        "DB_HOST": "localhost",
+        "DB_PORT": "5432",
+        "DB_USER": "test_user",
+        "DB_PASSWORD": "test_password",
+        "DB_NAME": "test_db",
+    }
+
+    for name, value in values.items():
+        monkeypatch.setenv(name, value)
+
+    # Set parametrize value
+    monkeypatch.setenv(env_name, blank_value)
+
+    with pytest.raises(
+        ValidationError,
+        match="must not be blank"
+    ) as exc_info:        
+        Settings(_env_file=None)  # pyright: ignore[reportCallIssue]
+
+
+    assert any(
+        error["loc"] == (env_name.lower(),)
+        and (            
+            error["type"] == "value_error"
+        )
+        for error in exc_info.value.errors()
+    )
+
+
 def test_missing_db_port_has_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

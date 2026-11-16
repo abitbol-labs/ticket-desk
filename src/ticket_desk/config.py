@@ -1,4 +1,4 @@
-from pydantic import Field
+from pydantic import Field, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -14,3 +14,11 @@ class Settings(BaseSettings):
     db_user: str
     db_password: str
     db_name: str
+
+    @field_validator("db_host", "db_user", "db_password", "db_name")
+    @classmethod
+    def validate_nonblanks(cls, value: str, info: ValidationInfo) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError(f"{info.field_name} must not be blank.")
+        return value
