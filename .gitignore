@@ -25,3 +25,6 @@ htmlcov/
 
 # Local temporary files
 .tmp/
+
+# Code Editors
+.vscode/
