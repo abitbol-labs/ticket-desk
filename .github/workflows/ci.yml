@@ -1,0 +1,28 @@
+name: CI
+
+on: [push, pull_request]
+
+jobs:
+  python-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: astral-sh/setup-uv@v9.0.0
+        with:
+          enable-cache: true
+      
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Check lint
+        run: uv run --no-sync ruff check . 
+
+      - name: Check format
+        run: uv run --no-sync ruff format --check . 
+
+      - name: Checking type
+        run: uv run --no-sync mypy src 
+
+      - name: Run tests
+        run: uv run --no-sync pytest 
