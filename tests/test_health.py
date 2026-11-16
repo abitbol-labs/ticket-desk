@@ -1,4 +1,5 @@
 """Test health endpoints."""
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -13,7 +14,7 @@ def test_health_returns_ok_status(
     monkeypatch.setenv("DB_USER", "db-user")
     monkeypatch.setenv("DB_PASSWORD", "db-password")
     monkeypatch.setenv("DB_NAME", "db-name")
-    
+
     app = create_app()
 
     with TestClient(app) as client:
