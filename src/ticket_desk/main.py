@@ -1,17 +1,15 @@
 from fastapi import FastAPI
 
+from ticket_desk.config import Settings
 
-def create_app(
-    title: str = "Ticket Desk Service",
-    version: str = "0.1.0",
-) -> FastAPI:
+
+def create_app() -> FastAPI:
     """Factory for creating a FastAPI instance."""
+    settings = Settings()
 
-    # FUTURE: title and version will come from
-    # settings and environment
     app = FastAPI(
-        title=title,
-        version=version,
+        title=settings.app_title,
+        version=settings.app_version,
     )
 
     @app.get("/health")

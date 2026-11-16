@@ -1,3 +1,5 @@
+from importlib.metadata import version
+
 from pydantic import Field, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -7,6 +9,10 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
     )
+
+    # App settings
+    app_title: str = "Ticket Desk API"
+    app_version: str = version("ticket-desk")
 
     # Database settings
     db_host: str
