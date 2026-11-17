@@ -3,9 +3,10 @@ from fastapi import FastAPI
 from ticket_desk.config import Settings
 
 
-def create_app() -> FastAPI:
+def create_app(settings: Settings | None = None) -> FastAPI:
     """Factory for creating a FastAPI instance."""
-    settings = Settings()
+    if settings is None:
+        settings = Settings()
 
     app = FastAPI(
         title=settings.app_title,
@@ -21,6 +22,3 @@ def create_app() -> FastAPI:
         }
 
     return app
-
-
-app = create_app()

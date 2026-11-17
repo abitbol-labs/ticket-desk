@@ -8,7 +8,7 @@ uv run ruff check
 echo.
 echo Format check
 echo ------------
-uv run ruff format --check
+uv run ruff format
 
 echo.
 echo Type check

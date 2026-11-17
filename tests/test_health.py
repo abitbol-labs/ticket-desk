@@ -2,18 +2,30 @@
 
 from fastapi.testclient import TestClient
 
+from ticket_desk.config import Settings
 from ticket_desk.main import create_app
 
 
 def test_health_returns_ok_status() -> None:
-    app = create_app()
+    settings = Settings(
+        app_title="Test API Service",
+        app_version="1.1.1",
+        db_host="db_host",
+        db_port=5432,
+        db_user="db_user",
+        db_password="db_password",
+        db_name="db_name",
+        _env_file=None,
+    )
+
+    app = create_app(settings)
 
     with TestClient(app) as client:
         response = client.get("/health")
 
     assert response.status_code == 200
     assert response.json() == {
-        "title": "Ticket Desk API",
-        "version": "0.1.0",
+        "title": "Test API Service",
+        "version": "1.1.1",
         "status": "OK",
     }

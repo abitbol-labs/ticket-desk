@@ -93,8 +93,7 @@ def test_settings_environment_overrides_env_file(
     [
         ("DB_HOST", ""),  # no space
         ("DB_USER", " "),  # 1 blank space
-        ("DB_PASSWORD", "  "),  # 2 blank spaces
-        ("DB_NAME", "   "),  # 3 blank spaces
+        ("DB_NAME", "  "),  # 2 blank spaces
     ],
 )
 def test_blank_fields_raise_an_error(

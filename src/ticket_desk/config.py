@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     db_password: str
     db_name: str
 
-    @field_validator("db_host", "db_user", "db_password", "db_name")
+    @field_validator("db_host", "db_user", "db_name")
     @classmethod
     def validate_nonblanks(cls, value: str, info: ValidationInfo) -> str:
         value = value.strip()

@@ -55,7 +55,7 @@ Install the project and its development dependencies:
 uv sync
 ```
 
-Before starting PostgreSQL, copy the configuration template if you do not already have a `.env` file:
+Before starting the API or PostgreSQL, copy the configuration template if you do not already have a `.env` file:
 
 ```sh
 cp .env.example .env
@@ -75,14 +75,22 @@ Edit `.env` and choose a local development password. Keep an existing `.env` rat
 | `DB_PASSWORD` | Required | Your local password |
 | `DB_NAME` | Required | `ticket_desk` |
 
-Compose maps `DB_USER`, `DB_PASSWORD`, and `DB_NAME` to the image's `POSTGRES_*` initialization variables. The current host port mapping is fixed at `127.0.0.1:5432`; changing `DB_PORT` alone does not change that mapping. A future application container on the Compose network would use `db` as its database host. Settings validation occurs when `Settings` is instantiated; the health endpoint does not currently instantiate it.
+Host, user, and database names are trimmed and must not be empty or whitespace-only. The password must be present, but its value is preserved exactly; empty and whitespace-only passwords currently pass application settings validation. PostgreSQL has its own authentication and initialization requirements, so choose a nonempty local development password.
+
+Compose maps `DB_USER`, `DB_PASSWORD`, and `DB_NAME` to the image's `POSTGRES_*` initialization variables. The current host port mapping is fixed at `127.0.0.1:5432`; changing `DB_PORT` alone does not change that mapping. A future application container on the Compose network would use `db` as its database host.
+
+### Application settings and factory
+
+`APP_TITLE` defaults to `Ticket Desk API`. `APP_VERSION` defaults to the installed `ticket-desk` package version, read through `importlib.metadata`; it can also be overridden through configuration. Update the release version in `pyproject.toml` and run `uv sync` to refresh installed package metadata.
+
+`create_app` accepts an optional `Settings` instance. When none is supplied, it loads and validates settings during application creation. Importing `ticket_desk.main` does not create the application or instantiate settings. FastAPI and the health response use the selected settings' title and version.
 
 ## Run and check the API
 
 Start the development server:
 
 ```sh
-uv run uvicorn ticket_desk.main:app --reload
+uv run uvicorn ticket_desk.main:create_app --factory --reload
 ```
 
 In a second terminal, check the health endpoint:
@@ -95,7 +103,7 @@ Expect HTTP `200` and this JSON body:
 
 ```json
 {
-  "title": "Ticket Desk Service",
+  "title": "Ticket Desk API",
   "version": "0.1.0",
   "status": "OK"
 }
@@ -103,7 +111,7 @@ Expect HTTP `200` and this JSON body:
 
 Interactive API documentation is available at <http://127.0.0.1:8000/docs>. Stop the server with `Ctrl+C`.
 
-The current health endpoint checks that the API can respond; it does not check database connectivity. PostgreSQL is not needed to run this endpoint.
+The example assumes the default title and installed version `0.1.0`. The current health endpoint checks that the API can respond; it does not check database connectivity. PostgreSQL is not needed to run this endpoint, but the default application factory still requires valid database settings at startup.
 
 ## Run and check PostgreSQL
 
@@ -170,8 +178,10 @@ uv run pytest -q
 
 The current tests require neither a running Uvicorn server nor PostgreSQL:
 
-- `tests/test_health.py` uses the app factory and `TestClient` to check the health response.
-- `tests/test_config.py` checks environment and temporary `.env` loading, environment precedence, required settings, the default port, and port validation.
+- `tests/test_health.py` passes explicit settings to the app factory, disables `.env` loading, and uses `TestClient` to check the configured health response.
+- `tests/test_config.py` checks environment and temporary `.env` loading, environment precedence, required settings, blank host/user/database names, the default port, and port validation.
+
+Dedicated tests for importing without configuration and for the factory's default-settings path remain to be added.
 
 PostgreSQL integration tests and their disposable test environment are planned but not implemented. The current suite does not verify persistence or database enforcement of model constraints.
 
@@ -184,6 +194,8 @@ uv run mypy src tests
 ```
 
 To apply formatting, run `uv run ruff format src tests`.
+
+On Windows, `scripts\py-validate.cmd` runs lint, applies formatting, checks types, and runs tests. See [Scripts](scripts/README.md) for its behavior.
 
 ## Next implementation steps
 

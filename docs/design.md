@@ -28,6 +28,10 @@ Recommended code boundaries are HTTP request/response handling, workflow rules, 
 
 Current modules are `config.py` for Pydantic Settings, `database.py` for the shared declarative `ModelBase`, and `tickets/models.py` for `Ticket`, `TicketEvent`, and their Python enums. Configuration reads `DB_*` variables and a local `.env`; the port defaults to 5432 and is constrained to 1–65535. Workflow and request-validation modules are not implemented yet.
 
+`main.py` exposes `create_app(settings: Settings | None = None)`. A supplied settings instance provides explicit configuration for tests or other callers; otherwise the factory instantiates `Settings`. There is no module-level application instance, so importing the module does not load settings. Uvicorn starts it in factory mode. App title and version come from settings; the version defaults to installed package metadata, and both values support environment overrides.
+
+Settings trim host, user, and database names and reject blank values. Password values are preserved without trimming; they are required to be present but may currently be empty or whitespace-only. Default application creation requires database settings even though the health endpoint does not connect to PostgreSQL.
+
 ## Data model
 
 ### `tickets`
@@ -132,6 +136,8 @@ The models declare native enums and status/outcome check constraints as describe
 ## Testing
 
 Current automated coverage includes the health response and configuration loading/validation. Persistence tests have not been added yet.
+
+The health test injects explicit settings and disables `.env` loading. Dedicated coverage for importing without configuration and for the factory's default-settings path remains to be added.
 
 ### Unit tests
 
