@@ -22,13 +22,15 @@ Use synchronous FastAPI handlers for database operations and synchronous SQLAlch
 
 The FastAPI health endpoint currently runs locally through Uvicorn. Docker Compose runs PostgreSQL 18 as the `db` service, exposing port 5432 on `127.0.0.1`. A named `pgdata` volume is mounted at `/var/lib/postgresql` to preserve development data. The selected Python driver is Psycopg 3, installed with the `psycopg[binary]` extra.
 
-Configuration loading, SQLAlchemy model definitions, an engine factory, and disposable PostgreSQL connection testing are implemented. The API does not yet use the engine. Session setup, Alembic migrations, and application containerization remain to be implemented. See the [README](../README.md) for current running and testing instructions.
+Configuration loading, SQLAlchemy model definitions, engine/session factories, application database lifespan, and disposable PostgreSQL connection testing are implemented. Alembic migrations, request-scoped sessions, persistence tests, and application containerization remain to be implemented. See the [README](../README.md) for current running and testing instructions.
 
 Recommended code boundaries are HTTP request/response handling, workflow rules, and persistence. These boundaries should remain small; the exact module layout is still to be chosen.
 
 Current modules are `config.py` for Pydantic Settings, `database.py` for the shared declarative `ModelBase` and engine factory, and `tickets/models.py` for `Ticket`, `TicketEvent`, and their Python enums. Configuration reads `DB_*` variables and a local `.env`; the port defaults to 5432 and is constrained to 1–65535. Workflow and request-validation modules are not implemented yet.
 
 `database.create_engine(settings)` builds a SQLAlchemy URL using `URL.create` with the `postgresql+psycopg` driver and returns a synchronous engine. Credentials are passed as separate URL components without manual encoding. The factory does not execute queries or create tables; connectivity is exercised separately by the integration test.
+
+`database.create_session_factory(engine)` returns a synchronous `sessionmaker[Session]`. The FastAPI lifespan creates the engine at startup, stores the factory at `app.state.session_factory`, and disposes of the engine in `finally`. Engine cleanup also occurs if creating the session factory fails. Application creation itself does not create an engine, and startup does not open a database connection. The health endpoint remains independent of database availability. Per-request session creation, closure, and transaction boundaries remain to be implemented.
 
 `main.py` exposes `create_app(settings: Settings | None = None)`. A supplied settings instance provides explicit configuration for tests or other callers; otherwise the factory instantiates `Settings`. There is no module-level application instance, so importing the module does not load settings. Uvicorn starts it in factory mode. App title and version come from settings; the version defaults to installed package metadata, and both values support environment overrides.
 
@@ -137,7 +139,7 @@ The models declare native enums and status/outcome check constraints as describe
 
 ## Testing
 
-Current automated coverage includes the health response, configuration loading/validation, and an engine connection test against PostgreSQL. Persistence tests have not been added yet.
+Current automated coverage includes the health response, configuration loading/validation, application lifespan startup/cleanup, and an engine connection test against PostgreSQL. Lifespan tests mock the engine and session factory; the connection test uses real PostgreSQL. Persistence tests have not been added yet.
 
 The health test injects explicit settings and disables `.env` loading. Dedicated coverage for importing without configuration and for the factory's default-settings path remains to be added.
 

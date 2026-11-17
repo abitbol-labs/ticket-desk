@@ -8,7 +8,7 @@ For example, an infrastructure deployer can create a ticket, poll until a separa
 
 The FastAPI application exposes a tested `/health` endpoint. Settings loading and validation are implemented and tested. Docker Compose runs PostgreSQL for local development, and SQLAlchemy models define tickets and their events, including relationships and constraints.
 
-A settings-driven SQLAlchemy engine factory and an automated PostgreSQL connection integration test are implemented. The API does not yet use the engine. Session setup, Alembic migrations, persistence integration tests, and ticket endpoints remain to be implemented. Model definitions alone do not create database tables. The requirements and design documents distinguish current implementation from intended behavior.
+A settings-driven SQLAlchemy engine factory, session factory, application database lifespan, and automated PostgreSQL connection integration test are implemented. Startup creates the engine and stores the session factory; shutdown disposes of the engine. Alembic migrations, request-scoped sessions, persistence integration tests, and ticket endpoints remain to be implemented. Model definitions alone do not create database tables. The requirements and design documents distinguish current implementation from intended behavior.
 
 The project is intended for hands-on learning, with the owner writing most of the implementation. Its scope is deliberately small: provide a reusable integration target rather than a complete service-management platform.
 
@@ -84,6 +84,8 @@ Compose maps `DB_USER`, `DB_PASSWORD`, and `DB_NAME` to the image's `POSTGRES_*`
 `APP_TITLE` defaults to `Ticket Desk API`. `APP_VERSION` defaults to the installed `ticket-desk` package version, read through `importlib.metadata`; it can also be overridden through configuration. Update the release version in `pyproject.toml` and run `uv sync` to refresh installed package metadata.
 
 `create_app` accepts an optional `Settings` instance. When none is supplied, it loads and validates settings during application creation. Importing `ticket_desk.main` does not create the application or instantiate settings. FastAPI and the health response use the selected settings' title and version.
+
+The application lifespan creates an engine at startup and stores a session factory in `app.state.session_factory`. It disposes of the engine at shutdown, including when session-factory creation fails. Engine creation is lazy with respect to database connections: neither startup nor `/health` executes SQL. Request-scoped session handling will be added with the ticket endpoints.
 
 ## Run and check the API
 
@@ -187,6 +189,7 @@ Unit tests require neither Docker nor a running Uvicorn server:
 
 - `tests/test_health.py` passes explicit settings to the app factory, disables `.env` loading, and uses `TestClient` to check the configured health response.
 - `tests/test_config.py` checks environment and temporary `.env` loading, environment precedence, required settings, blank host/user/database names, the default port, and port validation.
+- `tests/test_lifespan.py` checks deferred engine creation, session-factory storage, and engine disposal during normal shutdown and failed startup, using mocks.
 
 Dedicated tests for importing without configuration and for the factory's default-settings path remain to be added.
 
@@ -208,11 +211,10 @@ uv run mypy src tests
 
 To apply formatting, run `uv run ruff format src tests`.
 
-On Windows, `scripts\py_validate.cmd` runs lint, applies formatting, checks types, and runs all tests, including integration tests requiring Docker. See [Scripts](scripts/README.md) for its behavior.
+On Windows, `scripts\py_validate.cmd` checks lint, formatting, and types, then runs all tests, including integration tests requiring Docker. It does not modify source files and stops at the first failure. See [Scripts](scripts/README.md) for its behavior.
 
 ## Next implementation steps
 
-1. Configure SQLAlchemy sessions and application engine lifecycle using the existing engine factory.
-2. Initialize Alembic with the models' metadata; generate, review, and apply the initial migration. Use migrations rather than application startup to create tables.
-3. Add PostgreSQL integration tests for defaults, constraints, foreign keys, relationships, and history ordering.
-4. Implement ticket creation and retrieval, followed by lifecycle actions and listing.
+1. Initialize Alembic with the models' metadata; generate, review, and apply the initial migration. Use migrations rather than application startup to create tables.
+2. Add PostgreSQL integration tests for defaults, constraints, foreign keys, relationships, and history ordering.
+3. Add request-scoped sessions and implement ticket creation and retrieval, followed by lifecycle actions and listing.
