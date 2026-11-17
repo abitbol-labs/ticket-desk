@@ -22,11 +22,13 @@ Use synchronous FastAPI handlers for database operations and synchronous SQLAlch
 
 The FastAPI health endpoint currently runs locally through Uvicorn. Docker Compose runs PostgreSQL 18 as the `db` service, exposing port 5432 on `127.0.0.1`. A named `pgdata` volume is mounted at `/var/lib/postgresql` to preserve development data. The selected Python driver is Psycopg 3, installed with the `psycopg[binary]` extra.
 
-Configuration loading and SQLAlchemy model definitions are implemented. The application does not yet connect to PostgreSQL: engine/session setup, Alembic migrations, application containerization, and the disposable integration-test database setup remain to be implemented. See the [README](../README.md) for current running and testing instructions.
+Configuration loading, SQLAlchemy model definitions, an engine factory, and disposable PostgreSQL connection testing are implemented. The API does not yet use the engine. Session setup, Alembic migrations, and application containerization remain to be implemented. See the [README](../README.md) for current running and testing instructions.
 
 Recommended code boundaries are HTTP request/response handling, workflow rules, and persistence. These boundaries should remain small; the exact module layout is still to be chosen.
 
-Current modules are `config.py` for Pydantic Settings, `database.py` for the shared declarative `ModelBase`, and `tickets/models.py` for `Ticket`, `TicketEvent`, and their Python enums. Configuration reads `DB_*` variables and a local `.env`; the port defaults to 5432 and is constrained to 1–65535. Workflow and request-validation modules are not implemented yet.
+Current modules are `config.py` for Pydantic Settings, `database.py` for the shared declarative `ModelBase` and engine factory, and `tickets/models.py` for `Ticket`, `TicketEvent`, and their Python enums. Configuration reads `DB_*` variables and a local `.env`; the port defaults to 5432 and is constrained to 1–65535. Workflow and request-validation modules are not implemented yet.
+
+`database.create_engine(settings)` builds a SQLAlchemy URL using `URL.create` with the `postgresql+psycopg` driver and returns a synchronous engine. Credentials are passed as separate URL components without manual encoding. The factory does not execute queries or create tables; connectivity is exercised separately by the integration test.
 
 `main.py` exposes `create_app(settings: Settings | None = None)`. A supplied settings instance provides explicit configuration for tests or other callers; otherwise the factory instantiates `Settings`. There is no module-level application instance, so importing the module does not load settings. Uvicorn starts it in factory mode. App title and version come from settings; the version defaults to installed package metadata, and both values support environment overrides.
 
@@ -135,7 +137,7 @@ The models declare native enums and status/outcome check constraints as describe
 
 ## Testing
 
-Current automated coverage includes the health response and configuration loading/validation. Persistence tests have not been added yet.
+Current automated coverage includes the health response, configuration loading/validation, and an engine connection test against PostgreSQL. Persistence tests have not been added yet.
 
 The health test injects explicit settings and disables `.env` loading. Dedicated coverage for importing without configuration and for the factory's default-settings path remains to be added.
 
@@ -145,13 +147,17 @@ Test allowed transitions, invalid transitions, outcome requirements, and field n
 
 ### Integration tests
 
+The implemented connection test uses a session-scoped Compose fixture, `tests/compose.test.yml`, and the separate `ticket-desk-test` project. PostgreSQL 18 listens on host port 5433 with disposable test credentials and temporary `tmpfs` storage. The fixture waits for readiness and attempts teardown in `finally`; both subprocess calls have timeouts. The test executes `SELECT 1` and disposes of its engine. The registered `integration` marker allows unit tests to run without Docker.
+
+The planned persistence-test lifecycle builds on this setup:
+
 1. Start a dedicated PostgreSQL test container once for the test run.
 2. Apply Alembic migrations to the empty database.
 3. Clear tables between tests, respecting foreign-key relationships.
 4. Exercise API operations and committed database changes.
 5. Remove the test container and its temporary data afterward.
 
-Use separate test connection settings and no persistent test-data volume. Docker Compose or Testcontainers can manage the container; the choice is open. Shared-table cleanup assumes tests run serially; parallel tests would require separate databases or schemas.
+Separate test connection settings and temporary storage are implemented with Docker Compose. Migration application and shared-table cleanup remain to be added. The fixed project name and port assume serial test runs; parallel runs would require isolated projects/ports, and parallel persistence tests would also require separate databases or schemas.
 
 Meaningful integration cases include:
 

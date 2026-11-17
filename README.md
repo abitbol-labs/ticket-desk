@@ -8,7 +8,7 @@ For example, an infrastructure deployer can create a ticket, poll until a separa
 
 The FastAPI application exposes a tested `/health` endpoint. Settings loading and validation are implemented and tested. Docker Compose runs PostgreSQL for local development, and SQLAlchemy models define tickets and their events, including relationships and constraints.
 
-The application currently runs locally and does not yet connect to the database. Engine/session setup, Alembic migrations, database integration tests, and ticket endpoints remain to be implemented. Model definitions alone do not create database tables. The requirements and design documents distinguish current implementation from intended behavior.
+A settings-driven SQLAlchemy engine factory and an automated PostgreSQL connection integration test are implemented. The API does not yet use the engine. Session setup, Alembic migrations, persistence integration tests, and ticket endpoints remain to be implemented. Model definitions alone do not create database tables. The requirements and design documents distinguish current implementation from intended behavior.
 
 The project is intended for hands-on learning, with the owner writing most of the implementation. Its scope is deliberately small: provide a reusable integration target rather than a complete service-management platform.
 
@@ -145,7 +145,7 @@ Expect an `accepting connections` message. If initialization is still in progres
 Run a simple SQL query inside the container:
 
 ```sh
-docker compose exec db psql -U ticket_desk -d ticket_desk -c 'SELECT 1;'
+docker compose exec db psql -U ticket_desk -d ticket_desk -c "SELECT 1;"
 ```
 
 Expect a single row containing `1`. These commands run the database tools directly inside the container, without an extra shell or local environment-variable expansion. This query uses the container's local database connection and does not verify a connection from the application.
@@ -170,20 +170,33 @@ PostgreSQL initialization variables only create the user, password, and database
 
 ## Tests and code checks
 
-Run the current test suite:
+Run the full test suite with Docker running and host port 5433 available:
 
 ```sh
 uv run pytest -q
 ```
 
-The current tests require neither a running Uvicorn server nor PostgreSQL:
+The integration fixture starts and removes its own PostgreSQL container; you do not need to run Compose manually. Run either group separately:
+
+```sh
+uv run pytest -m "not integration" -q
+uv run pytest -m integration -v
+```
+
+Unit tests require neither Docker nor a running Uvicorn server:
 
 - `tests/test_health.py` passes explicit settings to the app factory, disables `.env` loading, and uses `TestClient` to check the configured health response.
 - `tests/test_config.py` checks environment and temporary `.env` loading, environment precedence, required settings, blank host/user/database names, the default port, and port validation.
 
 Dedicated tests for importing without configuration and for the factory's default-settings path remain to be added.
 
-PostgreSQL integration tests and their disposable test environment are planned but not implemented. The current suite does not verify persistence or database enforcement of model constraints.
+`tests/test_database.py` is marked `integration`. It builds an engine from explicit test settings with `.env` loading disabled, executes `SELECT 1`, checks the returned integer, and disposes of the engine in `finally`.
+
+The session-scoped fixture in `tests/conftest.py` uses `tests/compose.test.yml` and Compose project `ticket-desk-test`. It starts PostgreSQL 18 on `127.0.0.1:5433`, with database `test_db`, user `test_user`, and disposable password `test_password`. These values are duplicated in the test settings fixture and Compose file and must stay aligned. Test data uses `tmpfs` at `/var/lib/postgresql`, separate from the development volume.
+
+Startup uses `up -d --wait --wait-timeout 60` with a 120-second subprocess timeout. Teardown attempts `down` in `finally`, including after startup or test failure, with a 30-second timeout. Docker or provisioning failures fail the integration test. The fixed project name and port assume one test run at a time.
+
+The current integration test verifies connectivity, not persistence or model constraints. Migrations, table cleanup between persistence tests, and schema/workflow integration coverage remain to be implemented. CI runs the full suite, including provisioning the test database.
 
 Run lint, formatting validation, and type checks:
 
@@ -195,11 +208,11 @@ uv run mypy src tests
 
 To apply formatting, run `uv run ruff format src tests`.
 
-On Windows, `scripts\py-validate.cmd` runs lint, applies formatting, checks types, and runs tests. See [Scripts](scripts/README.md) for its behavior.
+On Windows, `scripts\py_validate.cmd` runs lint, applies formatting, checks types, and runs all tests, including integration tests requiring Docker. See [Scripts](scripts/README.md) for its behavior.
 
 ## Next implementation steps
 
-1. Configure the SQLAlchemy engine and sessions using the settings, then verify application-side connectivity.
+1. Configure SQLAlchemy sessions and application engine lifecycle using the existing engine factory.
 2. Initialize Alembic with the models' metadata; generate, review, and apply the initial migration. Use migrations rather than application startup to create tables.
 3. Add PostgreSQL integration tests for defaults, constraints, foreign keys, relationships, and history ordering.
 4. Implement ticket creation and retrieval, followed by lifecycle actions and listing.

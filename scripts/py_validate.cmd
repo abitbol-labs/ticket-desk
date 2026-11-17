@@ -3,7 +3,7 @@
 echo.
 echo Lint check
 echo ----------
-uv run ruff check
+uv run ruff check --fix
 
 echo.
 echo Format check

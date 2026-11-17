@@ -30,3 +30,8 @@ dev = [
 
 [tool.mypy]
 plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+markers = [
+    "integration: tests that require Docker and PostgreSQL",
+]
