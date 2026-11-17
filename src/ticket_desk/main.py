@@ -1,6 +1,10 @@
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
 from ticket_desk.config import Settings
+from ticket_desk.database import create_engine, create_session_factory
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -8,9 +12,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     if settings is None:
         settings = Settings()
 
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+        engine = create_engine(settings)
+
+        try:
+            app.state.session_factory = create_session_factory(engine)
+            yield
+
+        finally:
+            engine.dispose()
+
     app = FastAPI(
         title=settings.app_title,
         version=settings.app_version,
+        lifespan=lifespan,
     )
 
     @app.get("/health")
