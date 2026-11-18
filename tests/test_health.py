@@ -15,7 +15,7 @@ def test_health_returns_ok_status() -> None:
         db_user="db_user",
         db_password="db_password",
         db_name="db_name",
-        _env_file=None,
+        _env_file=None,  # pyright: ignore[reportCallIssue]
     )
 
     app = create_app(settings)

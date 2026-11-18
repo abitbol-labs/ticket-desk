@@ -14,7 +14,7 @@ def test_create_app_defers_engine_creation_until_startup() -> None:
         db_name="test_db",
         db_user="test_user",
         db_password="test_password",
-        _env_file=None,
+        _env_file=None,  # pyright: ignore[reportCallIssue]
     )
 
     with (
@@ -36,7 +36,7 @@ def test_lifespan_stores_session_factory_and_disposes_engine_on_shutdown() -> No
         db_user="test_user",
         db_password="test_password",
         db_name="test_db",
-        _env_file=None,
+        _env_file=None,  # pyright: ignore[reportCallIssue]
     )
 
     with (
@@ -62,7 +62,7 @@ def test_lifespan_disposes_engine_when_session_factory_creation_fails() -> None:
         db_user="test_user",
         db_password="test_password",
         db_name="test_db",
-        _env_file=None,
+        _env_file=None,  # pyright: ignore[reportCallIssue]
     )
 
     with (

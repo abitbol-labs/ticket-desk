@@ -16,7 +16,7 @@ def test_create_engine_connects_to_db(
         db_name=db_settings["db_name"],
         db_user=db_settings["db_user"],
         db_password=db_settings["db_password"],
-        _env_file=None,
+        _env_file=None,  # pyright: ignore[reportCallIssue]
     )
 
     engine = create_engine(settings)
