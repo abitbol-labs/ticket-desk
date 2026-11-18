@@ -47,7 +47,7 @@ def test_ticket_persists_with_defaults(
 
     # Create db engine
     engine = create_engine(settings)
-    
+
     try:
         # Validate table exists
         inspector = inspect(engine)
