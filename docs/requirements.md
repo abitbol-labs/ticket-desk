@@ -1,6 +1,6 @@
 # Requirements
 
-This document records agreed requirements for the initial version. A tested FastAPI health endpoint, tested configuration loading, local PostgreSQL Compose configuration, and SQLAlchemy model definitions are implemented. Migrations, database integration tests, and ticket workflows remain planned. See the [README](../README.md) for current running and testing instructions. Unresolved implementation choices are listed in [Design](design.md#open-decisions).
+This document records agreed requirements for the initial version. The health endpoint, configuration, engine/session factories, application lifespan, local PostgreSQL setup, SQLAlchemy models, and initial migration are implemented. Tests cover configuration, health, lifespan, PostgreSQL connectivity, and ticket persistence with defaults. Ticket workflows, event-persistence tests, and database-constraint tests remain planned. See the [README](../README.md) for current running and testing instructions. Unresolved implementation choices are listed in [Design](design.md#open-decisions).
 
 ## Purpose
 

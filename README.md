@@ -8,7 +8,7 @@ For example, an infrastructure deployer can create a ticket, poll until a separa
 
 The FastAPI application exposes a tested `/health` endpoint. Settings loading and validation are implemented and tested. Docker Compose runs PostgreSQL for local development, and SQLAlchemy models define tickets and their events, including relationships and constraints.
 
-A settings-driven SQLAlchemy engine factory, session factory, application database lifespan, and automated PostgreSQL connection integration test are implemented. Startup creates the engine and stores the session factory; shutdown disposes of the engine. Alembic migrations, request-scoped sessions, persistence integration tests, and ticket endpoints remain to be implemented. Model definitions alone do not create database tables. The requirements and design documents distinguish current implementation from intended behavior.
+A settings-driven SQLAlchemy engine factory, session factory, application database lifespan, initial Alembic migration, and PostgreSQL connection and ticket-persistence integration tests are implemented. Startup creates the engine and stores the session factory; shutdown disposes of the engine. Request-scoped sessions, event-persistence and constraint tests, and ticket endpoints remain to be implemented. Database tables are created through migrations, not application startup.
 
 The project is intended for hands-on learning, with the owner writing most of the implementation. Its scope is deliberately small: provide a reusable integration target rather than a complete service-management platform.
 
@@ -152,7 +152,7 @@ docker compose exec db psql -U ticket_desk -d ticket_desk -c "SELECT 1;"
 
 Expect a single row containing `1`. These commands run the database tools directly inside the container, without an extra shell or local environment-variable expansion. This query uses the container's local database connection and does not verify a connection from the application.
 
-For a database client running on your computer, use host `127.0.0.1`, port `5432`, and the database name, username, and password from `.env`. The repository does not yet include migrations to create the modeled ticket tables.
+For a database client running on your computer, use host `127.0.0.1`, port `5432`, and the database name, username, and password from `.env`. Apply the migrations below to create the ticket tables.
 
 Stop the database while keeping its container and data:
 
@@ -169,6 +169,29 @@ docker compose down
 Run `docker compose up -d db` to start it again. The `pgdata` named volume preserves development data across container recreation. Adding `--volumes` to `down` deletes that data; do not use it for a normal shutdown.
 
 PostgreSQL initialization variables only create the user, password, and database when storage is empty. Changing `.env` afterward does not update an existing database account or rename the database.
+
+## Database migrations
+
+Run commands from the repository root with PostgreSQL running. Alembic's online configuration uses the same `Settings` and engine factory as the application, so environment variables override `.env`. Verify that these settings select the intended database.
+
+Apply committed migrations and inspect the resulting revision:
+
+```sh
+uv run alembic upgrade head
+uv run alembic current
+```
+
+The initial revision is `ed7e02d1108c`. It creates `tickets`, `ticket_events`, their enum types, outcome constraints, foreign key, and event ticket-ID index. After applying it, `current` should report that revision as `(head)` until newer migrations are added.
+
+After changing model definitions, generate a new migration:
+
+```sh
+uv run alembic revision --autogenerate -m "describe the schema change"
+```
+
+Generation writes a script in `migrations/versions/`; it does not apply the schema changes. Review both `upgrade()` and `downgrade()` before running `upgrade head`. Do not generate another initial migration when setting up a checkout; apply the committed one.
+
+The initial downgrade removes the tables before dropping their enum types. It deletes ticket data. Rollback execution has not yet been covered by an automated test. Offline SQL generation (`--sql`) is not configured yet: the generated offline function still reads the placeholder URL in `alembic.ini`. Online commands above use application settings instead.
 
 ## Tests and code checks
 
@@ -199,7 +222,9 @@ The session-scoped fixture in `tests/conftest.py` uses `tests/compose.test.yml` 
 
 Startup uses `up -d --wait --wait-timeout 60` with a 120-second subprocess timeout. Teardown attempts `down` in `finally`, including after startup or test failure, with a 30-second timeout. Docker or provisioning failures fail the integration test. The fixed project name and port assume one test run at a time.
 
-The current integration test verifies connectivity, not persistence or model constraints. Migrations, table cleanup between persistence tests, and schema/workflow integration coverage remain to be implemented. CI runs the full suite, including provisioning the test database.
+`tests/test_ticket_model.py` applies `alembic upgrade head` in a blocking subprocess with all five test database variables explicitly supplied through `env`. It then creates its engine from explicit test settings with dotenv loading disabled. The test checks both tables exist, commits a ticket, retrieves it in a new session, and verifies its title, description, open status, null outcome, and populated timestamps.
+
+Migrations currently run inside that test, not in a shared migration fixture. The inserted row remains until the disposable database is torn down. Shared migration setup and table cleanup can be introduced as more persistence tests are added. Event persistence, invalid-data constraints, relationship ordering, downgrade/re-upgrade, and workflow transactions are not yet tested. CI runs the full suite, including provisioning the test database.
 
 Run lint, formatting validation, and type checks:
 
@@ -215,6 +240,6 @@ On Windows, `scripts\py_validate.cmd` checks lint, formatting, and types, then r
 
 ## Next implementation steps
 
-1. Initialize Alembic with the models' metadata; generate, review, and apply the initial migration. Use migrations rather than application startup to create tables.
-2. Add PostgreSQL integration tests for defaults, constraints, foreign keys, relationships, and history ordering.
+1. Add event persistence and PostgreSQL constraint tests, followed by relationship/history-ordering coverage.
+2. Extend test setup with shared migrations and table cleanup when additional persistence tests need them; verify migration rollback/re-upgrade on disposable data.
 3. Add request-scoped sessions and implement ticket creation and retrieval, followed by lifecycle actions and listing.

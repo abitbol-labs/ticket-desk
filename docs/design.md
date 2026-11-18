@@ -22,7 +22,7 @@ Use synchronous FastAPI handlers for database operations and synchronous SQLAlch
 
 The FastAPI health endpoint currently runs locally through Uvicorn. Docker Compose runs PostgreSQL 18 as the `db` service, exposing port 5432 on `127.0.0.1`. A named `pgdata` volume is mounted at `/var/lib/postgresql` to preserve development data. The selected Python driver is Psycopg 3, installed with the `psycopg[binary]` extra.
 
-Configuration loading, SQLAlchemy model definitions, engine/session factories, application database lifespan, and disposable PostgreSQL connection testing are implemented. Alembic migrations, request-scoped sessions, persistence tests, and application containerization remain to be implemented. See the [README](../README.md) for current running and testing instructions.
+Configuration loading, SQLAlchemy models, engine/session factories, application database lifespan, the initial Alembic migration, and disposable PostgreSQL connection/ticket-persistence tests are implemented. Request-scoped sessions, event and constraint tests, ticket workflows, and application containerization remain to be implemented. See the [README](../README.md) for current running and testing instructions.
 
 Recommended code boundaries are HTTP request/response handling, workflow rules, and persistence. These boundaries should remain small; the exact module layout is still to be chosen.
 
@@ -75,7 +75,9 @@ History is designed as append-only: successful actions add entries rather than r
 - `Ticket.events` and `TicketEvent.ticket` form a bidirectional one-to-many relationship. Loading `Ticket.events` orders results by `created_at`, then `id`, ascending. Explicit event queries must specify ordering themselves.
 - Timestamps use `DateTime(timezone=True)` and a server default of `now()`. Ticket `updated_at` also uses SQLAlchemy `onupdate=func.now()`; this is not a PostgreSQL update trigger. Events have no `updated_at` column.
 
-These declarations still need an Alembic migration and PostgreSQL integration tests. During migration review, check that the shared `ticket_outcome` type is created once and removed only after both dependent tables on downgrade. Input trimming, blank-value handling, title/description immutability, and allowed transitions are application requirements, not behavior enforced by these model definitions.
+Initial revision `ed7e02d1108c` creates these tables and constraints. Its upgrade has passed against the disposable PostgreSQL database; the shared `ticket_outcome` type is created once. Downgrade drops both tables before explicitly removing all three enum types. Downgrade execution and invalid-data rejection are not yet integration-tested. Input trimming, blank-value handling, title/description immutability, and allowed transitions are application requirements, not behavior enforced by these model definitions.
+
+Alembic's `migrations/env.py` imports the models to populate `ModelBase.metadata`. Online migrations load `Settings`, create an engine, run migrations through a connection, and dispose of the engine in `finally`. The offline function remains the generated template using the placeholder INI URL; offline SQL generation is not currently supported by this configuration.
 
 Suggested system messages:
 
@@ -139,7 +141,7 @@ The models declare native enums and status/outcome check constraints as describe
 
 ## Testing
 
-Current automated coverage includes the health response, configuration loading/validation, application lifespan startup/cleanup, and an engine connection test against PostgreSQL. Lifespan tests mock the engine and session factory; the connection test uses real PostgreSQL. Persistence tests have not been added yet.
+Current automated coverage includes the health response, configuration loading/validation, application lifespan startup/cleanup, PostgreSQL connectivity, and ticket persistence with defaults after applying the initial migration. Lifespan tests use mocks; both database tests use real PostgreSQL.
 
 The health test injects explicit settings and disables `.env` loading. Dedicated coverage for importing without configuration and for the factory's default-settings path remains to be added.
 
@@ -159,7 +161,9 @@ The planned persistence-test lifecycle builds on this setup:
 4. Exercise API operations and committed database changes.
 5. Remove the test container and its temporary data afterward.
 
-Separate test connection settings and temporary storage are implemented with Docker Compose. Migration application and shared-table cleanup remain to be added. The fixed project name and port assume serial test runs; parallel runs would require isolated projects/ports, and parallel persistence tests would also require separate databases or schemas.
+Separate test connection settings and temporary storage are implemented with Docker Compose. `test_ticket_persists_with_defaults` runs migrations through `subprocess.run` with explicit test DB environment variables, `check=True`, and a 60-second timeout. Its Python engine also receives explicit test settings with dotenv loading disabled. It verifies both tables, commits a ticket, retrieves it in another session, and asserts values and populated timestamps. The engine is disposed in `finally`.
+
+Migration setup currently lives in that test. Shared migration fixtures and table cleanup remain to be added as the test suite grows. The fixed project name and port assume serial test runs; parallel runs would require isolated projects/ports, and parallel persistence tests would also require separate databases or schemas.
 
 Meaningful integration cases include:
 
