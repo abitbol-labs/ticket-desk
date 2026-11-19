@@ -5,12 +5,13 @@ from fastapi import FastAPI
 
 from ticket_desk.config import Settings
 from ticket_desk.database import create_engine, create_session_factory
+from ticket_desk.tickets.router import router as ticket_router
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Factory for creating a FastAPI instance."""
     if settings is None:
-        settings = Settings()
+        settings = Settings()  # pyright: ignore[reportCallIssue]
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
@@ -28,6 +29,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         version=settings.app_version,
         lifespan=lifespan,
     )
+
+    # register routes
+    app.include_router(ticket_router)
 
     @app.get("/health")
     def get_health() -> dict[str, str]:
