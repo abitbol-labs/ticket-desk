@@ -1,10 +1,10 @@
 # Requirements
 
-This document records agreed requirements for the initial version. The health endpoint, configuration, engine/session factories, application lifespan, local PostgreSQL setup, SQLAlchemy models, and initial migration are implemented. Tests cover configuration, health, lifespan, PostgreSQL connectivity, and ticket persistence with defaults. Ticket workflows, event-persistence tests, and database-constraint tests remain planned. See the [README](../README.md) for current running and testing instructions. Unresolved implementation choices are listed in [Design](design.md#open-decisions).
+This document records requirements for the complete initial version, not a claim that every feature is available. Health, ticket creation and retrieval with history, schemas, configuration, engine/session lifecycle, PostgreSQL setup, models, and the initial migration are implemented. Tests cover those paths and representative ticket/event outcome constraints. Lifecycle actions, listing/pagination, and application containerization remain planned. See the [README](../README.md) for running and testing instructions and [Design](design.md#open-decisions) for unresolved choices.
 
 ## Purpose
 
-Ticket-desk is a standalone API-based ticketing system that can be spun up as an integration target for other learning projects. It models a small corporate approval workflow and supports practice with backend engineering patterns.
+Ticket-desk is an experimental, standalone API-based ticketing system that can be spun up as an integration target for other applications. It models a small corporate approval workflow.
 
 It is not a library to embed or a template to copy into each consuming project.
 
@@ -72,6 +72,7 @@ Example display: `Ticket rejected. This is no longer needed.` The system supplie
 ## Reading tickets
 
 - Fetching a ticket by ID returns its full history.
+- Successful retrieval returns `200` with history in `events`. A missing ticket returns `404` with `{"detail":"Ticket not found"}`.
 - Listing tickets excludes history.
 - The list supports an optional `status` filter. Actor filtering is out of scope.
 - Lists are ordered newest first.
@@ -82,6 +83,7 @@ Example display: `Ticket rejected. This is no longer needed.` The system supplie
 
 ## Action responses and conflicts
 
+- Creation returns `201` with the ticket and its creation event in `events`.
 - Successful lifecycle actions return the updated ticket with its full history.
 - Repeating an action returns `409 Conflict` with a useful message, such as `Ticket is already approved.`
 - Other invalid transitions also return `409 Conflict`, explaining why the action is unavailable.
@@ -93,7 +95,7 @@ Example display: `Ticket rejected. This is no longer needed.` The system supplie
 - Run the application in a container.
 - Test workflow rules without a database where practical.
 - Run integration tests against a dedicated disposable PostgreSQL container, with separate connection settings from development.
-- Apply migrations before integration tests and clear tables between tests.
+- Apply migrations before persistence/API tests. Test data must not depend on another test running first. The current suite shares a database during a run and retrieves records by their own IDs; table cleanup is planned when tests require an empty database.
 - Start the test database container once per test run and discard its temporary data afterward.
 
 ## Outside the initial scope

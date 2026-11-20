@@ -1,6 +1,6 @@
 # ticket-desk
 
-Ticket-desk is a small, standalone ticketing API for practicing backend engineering and integrating learning projects with an approval workflow. Other applications run alongside it, create tickets, wait for an approval decision, perform work, and report the result.
+Ticket-desk is a small, experimental ticketing API for integrating applications with an approval workflow. Other applications run alongside it, create tickets, wait for an approval decision, perform work, and report the result.
 
 For example, an infrastructure deployer can create a ticket, poll until a separate caller approves or rejects it, execute an approved deployment, and close the ticket with a success or failure outcome.
 
@@ -8,9 +8,9 @@ For example, an infrastructure deployer can create a ticket, poll until a separa
 
 The FastAPI application exposes a tested `/health` endpoint. Settings loading and validation are implemented and tested. Docker Compose runs PostgreSQL for local development, and SQLAlchemy models define tickets and their events, including relationships and constraints.
 
-A settings-driven SQLAlchemy engine factory, session factory, application database lifespan, initial Alembic migration, and PostgreSQL connection and ticket-persistence integration tests are implemented. Startup creates the engine and stores the session factory; shutdown disposes of the engine. Request-scoped sessions, event-persistence and constraint tests, and ticket endpoints remain to be implemented. Database tables are created through migrations, not application startup.
+Ticket creation and retrieval with history are implemented and tested against PostgreSQL. The project includes request/response schemas, engine/session factories, application lifespan cleanup, the initial Alembic migration, and ticket/event persistence and outcome-constraint tests. Approval, rejection, cancellation, closure, listing, and application containerization remain planned. Database tables are created through migrations, not application startup.
 
-The project is intended for hands-on learning, with the owner writing most of the implementation. Its scope is deliberately small: provide a reusable integration target rather than a complete service-management platform.
+Its scope is deliberately small: provide a standalone integration target for ticket creation, approval, and completion tracking.
 
 ## Initial scope
 
@@ -85,7 +85,7 @@ Compose maps `DB_USER`, `DB_PASSWORD`, and `DB_NAME` to the image's `POSTGRES_*`
 
 `create_app` accepts an optional `Settings` instance. When none is supplied, it loads and validates settings during application creation. Importing `ticket_desk.main` does not create the application or instantiate settings. FastAPI and the health response use the selected settings' title and version.
 
-The application lifespan creates an engine at startup and stores a session factory in `app.state.session_factory`. It disposes of the engine at shutdown, including when session-factory creation fails. Engine creation is lazy with respect to database connections: neither startup nor `/health` executes SQL. Request-scoped session handling will be added with the ticket endpoints.
+The application lifespan creates an engine at startup and stores a session factory in `app.state.session_factory`. It disposes of the engine at shutdown, including when session-factory creation fails. Engine creation is lazy with respect to database connections: neither startup nor `/health` executes SQL. Each ticket handler opens and closes its own session and constructs the response before closing it, so related events can be loaded.
 
 ## Run and check the API
 
@@ -114,6 +114,28 @@ Expect HTTP `200` and this JSON body:
 Interactive API documentation is available at <http://127.0.0.1:8000/docs>. Stop the server with `Ctrl+C`.
 
 The example assumes the default title and installed version `0.1.0`. The current health endpoint checks that the API can respond; it does not check database connectivity. PostgreSQL is not needed to run this endpoint, but the default application factory still requires valid database settings at startup.
+
+## Create and retrieve tickets
+
+Start PostgreSQL and apply migrations as described below before using ticket endpoints. With Uvicorn running, create a ticket:
+
+```sh
+curl -i -X POST http://127.0.0.1:8000/tickets \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"Deploy staging database","description":"Create a database for testing.","actor":"infra-deployer","comment":"Requested for integration testing."}'
+```
+
+Expect `201 Created` and a ticket with an ID, `status: "open"`, `outcome: null`, timestamps, and an `events` array containing its creation event. The event records the actor, optional comment, and system message `Ticket created.`. Each POST creates another ticket.
+
+Retrieve it using the returned ID (replace `1`):
+
+```sh
+curl -i http://127.0.0.1:8000/tickets/1
+```
+
+Expect `200 OK` with ticket details and history, or `404` with `{"detail":"Ticket not found"}` for a missing integer ID. These paths have no API version prefix. Listing and lifecycle action endpoints are not implemented yet.
+
+Creation requires a title and actor, trimmed before their 200- and 100-character limits are checked. Empty or whitespace-only values are rejected. Description is optional with a 2,000-character limit. Comment is optional with a 1,000-character limit; blank comments become null and nonblank text is preserved. Invalid request data uses FastAPI's standard `422` response.
 
 ## Run and check PostgreSQL
 
@@ -213,6 +235,7 @@ Unit tests require neither Docker nor a running Uvicorn server:
 - `tests/test_health.py` passes explicit settings to the app factory, disables `.env` loading, and uses `TestClient` to check the configured health response.
 - `tests/test_config.py` checks environment and temporary `.env` loading, environment precedence, required settings, blank host/user/database names, the default port, and port validation.
 - `tests/test_lifespan.py` checks deferred engine creation, session-factory storage, and engine disposal during normal shutdown and failed startup, using mocks.
+- `tests/test_ticket_schemas.py` checks title/actor trimming and blank rejection, blank-comment normalization, optional defaults, and all four field-length limits.
 
 Dedicated tests for importing without configuration and for the factory's default-settings path remain to be added.
 
@@ -222,15 +245,19 @@ The session-scoped fixture in `tests/conftest.py` uses `tests/compose.test.yml` 
 
 Startup uses `up -d --wait --wait-timeout 60` with a 120-second subprocess timeout. Teardown attempts `down` in `finally`, including after startup or test failure, with a 30-second timeout. Docker or provisioning failures fail the integration test. The fixed project name and port assume one test run at a time.
 
-`tests/test_ticket_model.py` applies `alembic upgrade head` in a blocking subprocess with all five test database variables explicitly supplied through `env`. It then creates its engine from explicit test settings with dotenv loading disabled. The test checks both tables exist, commits a ticket, retrieves it in a new session, and verifies its title, description, open status, null outcome, and populated timestamps.
+The session-scoped `db_engine` fixture applies migrations once in a blocking subprocess with explicit test database variables, creates an engine from test settings with dotenv loading disabled, and disposes of it before container teardown. Rows remain between tests in a run; tests create their own records and use returned IDs rather than depending on earlier tests.
 
-Migrations currently run inside that test, not in a shared migration fixture. The inserted row remains until the disposable database is torn down. Shared migration setup and table cleanup can be introduced as more persistence tests are added. Event persistence, invalid-data constraints, relationship ordering, downgrade/re-upgrade, and workflow transactions are not yet tested. CI runs the full suite, including provisioning the test database.
+- `tests/test_ticket_model.py` verifies defaults, closed tickets requiring outcomes, open tickets rejecting an outcome, and successful persistence of both closing outcomes.
+- `tests/test_ticket_event_model.py` verifies creation-event persistence and both relationship directions, the event/outcome constraint, and both valid closing outcomes.
+- `tests/test_ticket_api.py` uses `TestClient` and the real test database to verify POST response and independent persistence, timezone-aware creation timestamps, GET with history, and missing-ticket `404`. The GET test creates its own ticket. These are in-process API integration tests, not deployed-container HTTP tests.
+
+Multi-event ordering, nonexistent-ticket foreign-key rejection, downgrade/re-upgrade, injected transaction failures, and concurrent transitions still need dedicated tests. There is no table cleanup between tests yet. CI runs the full suite, including provisioning the test database.
 
 Run lint, formatting validation, and type checks:
 
 ```sh
-uv run ruff check src tests
-uv run ruff format --check src tests
+uv run ruff check .
+uv run ruff format --check .
 uv run mypy src tests
 ```
 
@@ -240,6 +267,7 @@ On Windows, `scripts\py_validate.cmd` checks lint, formatting, and types, then r
 
 ## Next implementation steps
 
-1. Add event persistence and PostgreSQL constraint tests, followed by relationship/history-ordering coverage.
-2. Extend test setup with shared migrations and table cleanup when additional persistence tests need them; verify migration rollback/re-upgrade on disposable data.
-3. Add request-scoped sessions and implement ticket creation and retrieval, followed by lifecycle actions and listing.
+1. Implement a first lifecycle action, approval, with its event and focused API tests; then rejection, cancellation, and closure.
+2. Add listing, status filtering, and pagination. Introduce test-data cleanup when list/count assertions need isolation.
+3. Extend transaction, concurrency, and remaining model/migration coverage as the related behavior is built.
+4. Containerize the application and document its deployment/migration flow.
