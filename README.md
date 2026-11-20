@@ -6,9 +6,9 @@ For example, an infrastructure deployer can create a ticket, poll until a separa
 
 ## Project status
 
-The FastAPI application exposes a tested `/health` endpoint. Settings loading and validation are implemented and tested. Docker Compose runs PostgreSQL for local development, and SQLAlchemy models define tickets and their events, including relationships and constraints.
+The FastAPI application exposes a tested `/health` endpoint. Settings loading and validation are implemented and tested. Docker Compose runs the API and PostgreSQL for local development, and SQLAlchemy models define tickets and their events, including relationships and constraints.
 
-Ticket creation and retrieval with history are implemented and tested against PostgreSQL. The project includes request/response schemas, engine/session factories, application lifespan cleanup, the initial Alembic migration, and ticket/event persistence and outcome-constraint tests. Approval, rejection, cancellation, and closure are implemented with history and transition checks. Listing and application containerization remain planned. Database tables are created through migrations, not application startup.
+Ticket creation and retrieval with history are implemented and tested against PostgreSQL. The project includes request/response schemas, engine/session factories, application lifespan cleanup, the initial Alembic migration, and ticket/event persistence and outcome-constraint tests. Approval, rejection, cancellation, and closure are implemented with history and transition checks. Listing and concurrency protection remain planned. Database tables are created through migrations, not application startup.
 
 Its scope is deliberately small: provide a standalone integration target for ticket creation, approval, and completion tracking.
 
@@ -29,7 +29,7 @@ open -> cancelled
 
 Approval authorizes work. Ticket-desk records decisions and results; the consuming application executes the work. Rejected and cancelled tickets have no execution outcome.
 
-## Planned stack
+## Stack
 
 - Python 3.14 or later; uv for project management
 - FastAPI with synchronous handlers for database operations
@@ -61,7 +61,7 @@ Before starting the API or PostgreSQL, copy the configuration template if you do
 cp .env.example .env
 ```
 
-Edit `.env` and choose a local development password. Keep an existing `.env` rather than overwriting it. Git ignores `.env`; commit only the template, without real credentials. Compose reads these variables and passes the three PostgreSQL settings to the database container.
+Edit `.env` and choose a local development password. Keep an existing `.env` rather than overwriting it. Git ignores `.env`; commit only the template, without real credentials. Compose reads these variables and passes database credentials to both services. The app receives its host and port explicitly from Compose; the `.env` file is excluded from the image.
 
 ### Database settings
 
@@ -77,7 +77,7 @@ Edit `.env` and choose a local development password. Keep an existing `.env` rat
 
 Host, user, and database names are trimmed and must not be empty or whitespace-only. The password must be present, but its value is preserved exactly; empty and whitespace-only passwords currently pass application settings validation. PostgreSQL has its own authentication and initialization requirements, so choose a nonempty local development password.
 
-Compose maps `DB_USER`, `DB_PASSWORD`, and `DB_NAME` to the image's `POSTGRES_*` initialization variables. The current host port mapping is fixed at `127.0.0.1:5432`; changing `DB_PORT` alone does not change that mapping. A future application container on the Compose network would use `db` as its database host.
+Compose maps `DB_USER`, `DB_PASSWORD`, and `DB_NAME` to the image's `POSTGRES_*` initialization variables. The current host port mapping is fixed at `127.0.0.1:5432`; changing `DB_PORT` alone does not change that mapping. The application container uses `DB_HOST=db` and `DB_PORT=5432` on the Compose network. These override the host-oriented settings in `.env`.
 
 ### Application settings and factory
 
@@ -87,7 +87,54 @@ Compose maps `DB_USER`, `DB_PASSWORD`, and `DB_NAME` to the image's `POSTGRES_*`
 
 The application lifespan creates an engine at startup and stores a session factory in `app.state.session_factory`. It disposes of the engine at shutdown, including when session-factory creation fails. Engine creation is lazy with respect to database connections: neither startup nor `/health` executes SQL. Each ticket handler opens and closes its own session and constructs the response before closing it, so related events can be loaded.
 
-## Run and check the API
+## Run the API and database with Compose
+
+With `.env` configured, validate and start the services from the repository root:
+
+```sh
+docker compose config --quiet
+docker compose up -d --build
+docker compose exec app alembic upgrade head
+docker compose exec app alembic current
+docker compose ps
+```
+
+Compose builds `app` from the Dockerfile and waits for the `db` health check before starting it. Migrations are explicit; neither startup nor the database health check creates application tables. The app has no Compose health check, so an `Up` status only confirms its process is running.
+
+Check the API and open its interactive Swagger UI:
+
+```sh
+curl -i http://127.0.0.1:8000/health
+```
+
+Visit <http://127.0.0.1:8000/docs> to create, fetch, approve, and close a ticket. Use separate open tickets to try rejection and cancellation. The UI supports manual requests without Postman. `/health` checks the API response, not database connectivity or migration state.
+
+View logs or rebuild after code changes:
+
+```sh
+docker compose logs -f app
+docker compose up -d --build app
+```
+
+Source is copied into the image; there is no bind mount or live reload. The Dockerfile uses `python:3.14-slim`, installs uv through pip, and runs `uv sync --locked --no-dev`. `.dockerignore` excludes local environments, secrets, Git data, caches, and `.tmp` context. Host-side uv and development dependencies are needed for local development/testing, not for running this Compose setup.
+
+Stop and remove the containers without deleting development tickets:
+
+```sh
+docker compose down
+```
+
+The named `pgdata` volume retains existing records. Automated tests use a separate disposable database on port 5433; manual requests here use the development database on port 5432.
+
+## Run the API locally (alternative)
+
+Stop the Compose app first if it is running, because both modes use host port 8000:
+
+```sh
+docker compose stop app
+```
+
+Keep the database running and use `DB_HOST=127.0.0.1` in your local settings.
 
 Start the development server:
 
@@ -117,7 +164,7 @@ The example assumes the default title and installed version `0.1.0`. The current
 
 ## Create and retrieve tickets
 
-Start PostgreSQL and apply migrations as described below before using ticket endpoints. With Uvicorn running, create a ticket:
+Start either the Compose stack or the local API with PostgreSQL, and apply migrations before using ticket endpoints. Create a ticket:
 
 ```sh
 curl -i -X POST http://127.0.0.1:8000/tickets \
@@ -214,7 +261,7 @@ PostgreSQL initialization variables only create the user, password, and database
 
 Run commands from the repository root with PostgreSQL running. Alembic's online configuration uses the same `Settings` and engine factory as the application, so environment variables override `.env`. Verify that these settings select the intended database.
 
-Apply committed migrations and inspect the resulting revision:
+For the Compose app, use `docker compose exec app alembic upgrade head` and `docker compose exec app alembic current`. For host-side development, apply committed migrations and inspect the revision with:
 
 ```sh
 uv run alembic upgrade head
@@ -287,6 +334,5 @@ On Windows, `scripts\py_validate.cmd` checks lint, formatting, and types, then r
 
 ## Next implementation steps
 
-1. Add the application to Compose and document its deployment/migration flow for manual API testing.
-2. Add listing, status filtering, and pagination. Introduce test-data cleanup when list/count assertions need isolation.
-3. Add concurrency protection and failure-injection coverage, followed by remaining model/migration checks.
+1. Add listing, status filtering, and pagination. Introduce test-data cleanup when list/count assertions need isolation.
+2. Add concurrency protection and failure-injection coverage, followed by remaining model/migration checks.

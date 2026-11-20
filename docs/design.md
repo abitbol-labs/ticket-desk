@@ -14,15 +14,17 @@ Future lightweight UI -------------------------------> Ticket-desk API
                                                         PostgreSQL
 ```
 
-The target deployment runs ticket-desk independently in a container; currently only PostgreSQL is containerized. The consuming application owns execution and polling; ticket-desk owns ticket state and history. Cancellation is permitted only for open tickets.
+Development Compose runs ticket-desk and PostgreSQL in separate containers. The consuming application owns execution and polling; ticket-desk owns ticket state and history. Cancellation is permitted only for open tickets.
 
 Use synchronous FastAPI handlers for database operations and synchronous SQLAlchemy sessions. Alembic tracks schema changes. Async database access is not planned for the initial version.
 
 ### Current development environment
 
-The FastAPI health endpoint currently runs locally through Uvicorn. Docker Compose runs PostgreSQL 18 as the `db` service, exposing port 5432 on `127.0.0.1`. A named `pgdata` volume is mounted at `/var/lib/postgresql` to preserve development data. The selected Python driver is Psycopg 3, installed with the `psycopg[binary]` extra.
+The `app` service builds from the Dockerfile and runs Uvicorn on container port 8000, published at `127.0.0.1:8000`. It connects to `db:5432` using explicit Compose environment variables and waits for the database health check. Local Uvicorn remains an alternative. Docker Compose runs PostgreSQL 18 as the `db` service, exposing port 5432 on `127.0.0.1`. A named `pgdata` volume is mounted at `/var/lib/postgresql` to preserve development data. The selected Python driver is Psycopg 3, installed with the `psycopg[binary]` extra.
 
-Configuration, models, engine/session factories, application lifespan, the initial migration, creation/retrieval endpoints, schemas, and PostgreSQL model/API integration tests are implemented. All lifecycle endpoints are implemented for sequential requests. Listing, concurrency protection, and application containerization remain planned. See the [README](../README.md) for running and testing instructions.
+Configuration, models, engine/session factories, application lifespan, the initial migration, creation/retrieval endpoints, schemas, and PostgreSQL model/API integration tests are implemented. All lifecycle endpoints are implemented for sequential requests. Listing and concurrency protection remain planned. See the [README](../README.md) for running and testing instructions.
+
+The Dockerfile uses Python 3.14 slim, installs uv through pip, copies source, and installs locked dependencies without the dev group. The app runs from `/app/.venv` with no source bind mount or reload. `.dockerignore` excludes `.env`, `.venv`, `.git`, `.tmp`, and caches. Migrations run explicitly through `docker compose exec app alembic upgrade head`. The app currently has no container health check; `/health` is an API-only check.
 
 Recommended code boundaries are HTTP request/response handling, workflow rules, and persistence. These boundaries should remain small; the exact module layout is still to be chosen.
 
@@ -188,7 +190,7 @@ Remaining dedicated integration coverage includes:
 - Lifecycle concurrency mechanism; current handlers already own a session for each request
 - Pagination edge validation and deterministic sort tie-breaker
 - Whether empty descriptions should become null (currently preserved); nonblank comments are preserved as supplied
-- Application container setup; test orchestration already uses Compose
+- Further container improvements such as live reload and app readiness checks, when needed
 - Handling tickets whose consuming application never reports completion
 
 Authentication and a UI are future considerations, not prerequisites for this initial implementation.

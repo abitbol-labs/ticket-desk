@@ -1,6 +1,6 @@
 # Requirements
 
-This document records requirements for the complete initial version, not a claim that every feature is available. Health, ticket creation and retrieval with history, schemas, configuration, engine/session lifecycle, PostgreSQL setup, models, and the initial migration are implemented. Tests cover those paths and representative ticket/event outcome constraints. All four lifecycle actions are implemented and tested for sequential requests. Listing/pagination, application containerization, and concurrency protection remain planned. See the [README](../README.md) for running and testing instructions and [Design](design.md#open-decisions) for unresolved choices.
+This document records requirements for the complete initial version, not a claim that every feature is available. Health, ticket creation and retrieval with history, schemas, configuration, engine/session lifecycle, PostgreSQL setup, models, and the initial migration are implemented. Tests cover those paths and representative ticket/event outcome constraints. All four lifecycle actions are implemented and tested for sequential requests. The API and PostgreSQL run together in development Compose. Listing/pagination and concurrency protection remain planned. See the [README](../README.md) for running and testing instructions and [Design](design.md#open-decisions) for unresolved choices.
 
 ## Purpose
 
