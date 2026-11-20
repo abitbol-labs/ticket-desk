@@ -38,6 +38,13 @@ class TicketRead(BaseModel):
     updated_at: datetime
 
 
+class TicketList(BaseModel):
+    items: list[TicketRead]
+    total: int
+    limit: int
+    offset: int
+
+
 class TicketEventRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

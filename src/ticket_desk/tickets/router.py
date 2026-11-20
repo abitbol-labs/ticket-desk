@@ -1,4 +1,7 @@
-from fastapi import APIRouter, HTTPException, Request
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Query, Request
+from sqlalchemy import func, select
 
 from ticket_desk.tickets.models import (
     Ticket,
@@ -12,6 +15,7 @@ from ticket_desk.tickets.schemas import (
     TicketClose,
     TicketCreate,
     TicketDetail,
+    TicketList,
     TicketReject,
 )
 
@@ -49,6 +53,40 @@ def get_ticket(ticket_id: int, request: Request) -> TicketDetail:
             raise HTTPException(status_code=404, detail="Ticket not found")
 
         return TicketDetail.model_validate(ticket)
+
+
+@router.get("", response_model=TicketList)
+def list_tickets(
+    request: Request,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    status: TicketStatus | None = None,
+) -> TicketList:
+    statement = select(Ticket)
+    count_statement = select(func.count()).select_from(Ticket)
+
+    if status is not None:
+        statement = statement.where(Ticket.status == status)
+        count_statement = count_statement.where(Ticket.status == status)
+
+    statement = (
+        statement.order_by(Ticket.created_at.desc(), Ticket.id.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+
+    with request.app.state.session_factory() as session:
+        tickets = session.scalars(statement).all()
+        total = session.scalar(count_statement)
+
+        ticket_list: TicketList = TicketList(
+            items=tickets,
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
+
+        return ticket_list
 
 
 @router.post("/{ticket_id}/approve", response_model=TicketDetail)

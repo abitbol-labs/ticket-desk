@@ -1,6 +1,6 @@
 # Requirements
 
-This document records requirements for the complete initial version, not a claim that every feature is available. Health, ticket creation and retrieval with history, schemas, configuration, engine/session lifecycle, PostgreSQL setup, models, and the initial migration are implemented. Tests cover those paths and representative ticket/event outcome constraints. All four lifecycle actions are implemented and tested for sequential requests. The API and PostgreSQL run together in development Compose. Listing/pagination and concurrency protection remain planned. See the [README](../README.md) for running and testing instructions and [Design](design.md#open-decisions) for unresolved choices.
+This document records requirements for the complete initial version, not a claim that every feature is available. Health, ticket creation and retrieval with history, schemas, configuration, engine/session lifecycle, PostgreSQL setup, models, and the initial migration are implemented. Tests cover those paths and representative ticket/event outcome constraints. All four lifecycle actions are implemented and tested for sequential requests. The API and PostgreSQL run together in development Compose. Listing/pagination is implemented; concurrency protection remains planned. See the [README](../README.md) for running and testing instructions and [Design](design.md#open-decisions) for unresolved choices.
 
 ## Purpose
 
@@ -95,7 +95,7 @@ Example display: `Ticket rejected. This is no longer needed.` The system supplie
 - Run the application in a container.
 - Test workflow rules without a database where practical.
 - Run integration tests against a dedicated disposable PostgreSQL container, with separate connection settings from development.
-- Apply migrations before persistence/API tests. Test data must not depend on another test running first. The current suite shares a database during a run and retrieves records by their own IDs; table cleanup is planned when tests require an empty database.
+- Apply migrations before persistence/API tests. Test data must not depend on another test running first. The current suite shares a database during a run and retrieves records by their own IDs; listing tests clear the disposable test tables before and after each case for reliable list/count assertions.
 - Start the test database container once per test run and discard its temporary data afterward.
 
 ## Outside the initial scope

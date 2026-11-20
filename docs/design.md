@@ -22,7 +22,7 @@ Use synchronous FastAPI handlers for database operations and synchronous SQLAlch
 
 The `app` service builds from the Dockerfile and runs Uvicorn on container port 8000, published at `127.0.0.1:8000`. It connects to `db:5432` using explicit Compose environment variables and waits for the database health check. Local Uvicorn remains an alternative. Docker Compose runs PostgreSQL 18 as the `db` service, exposing port 5432 on `127.0.0.1`. A named `pgdata` volume is mounted at `/var/lib/postgresql` to preserve development data. The selected Python driver is Psycopg 3, installed with the `psycopg[binary]` extra.
 
-Configuration, models, engine/session factories, application lifespan, the initial migration, creation/retrieval endpoints, schemas, and PostgreSQL model/API integration tests are implemented. All lifecycle endpoints are implemented for sequential requests. Listing and concurrency protection remain planned. See the [README](../README.md) for running and testing instructions.
+Configuration, models, engine/session factories, application lifespan, the initial migration, creation/retrieval endpoints, schemas, and PostgreSQL model/API integration tests are implemented. All lifecycle endpoints are implemented for sequential requests. Listing with status filtering and pagination is implemented. Concurrency protection remains planned. See the [README](../README.md) for running and testing instructions.
 
 The Dockerfile uses Python 3.14 slim, installs uv through pip, copies source, and installs locked dependencies without the dev group. The app runs from `/app/.venv` with no source bind mount or reload. `.dockerignore` excludes `.env`, `.venv`, `.git`, `.tmp`, and caches. Migrations run explicitly through `docker compose exec app alembic upgrade head`. The app currently has no container health check; `/health` is an API-only check.
 
@@ -98,7 +98,7 @@ Store the system message and client comment separately. A display can join them 
 | Method | Path | Request data | Successful response |
 | --- | --- | --- | --- |
 | `POST` | `/tickets` | `title`, optional `description`, `actor`, optional `comment` | Implemented: `201`, `TicketDetail` with creation event |
-| `GET` | `/tickets` | Query: optional `status`, `limit`, `offset` | Paginated tickets without history |
+| `GET` | `/tickets` | Query: optional `status`, `limit`, `offset` | Implemented: `200`, paginated tickets without history |
 | `GET` | `/tickets/{id}` | Ticket ID | Implemented: `200`, `TicketDetail`; `404` if missing |
 | `POST` | `/tickets/{id}/approve` | `actor`, optional `comment` | Implemented: `200`, updated ticket with full history |
 | `POST` | `/tickets/{id}/reject` | `actor`, optional `comment` | Implemented: `200`, updated ticket with full history |
@@ -107,7 +107,7 @@ Store the system message and client comment separately. A display can join them 
 
 There is no general-purpose update endpoint. Clients perform explicit actions rather than directly assigning status, timestamps, or IDs.
 
-All listed endpoints except `GET /tickets` are implemented, along with `/health`. There is no API version prefix. Versioned router registration was discussed but deferred.
+All listed endpoints are implemented, along with `/health`. There is no API version prefix. Versioned router registration was discussed but deferred.
 
 `TicketCreate` trims title/actor before length validation, rejects blank required strings, converts blank comments to null, and preserves nonblank comments and descriptions. Optional omitted description/comment fields default to null. Unknown input fields are ignored by the current Pydantic default, not rejected. `TicketRead` contains ticket fields without history; `TicketEventRead` represents an event; `TicketDetail` extends `TicketRead` with `events`. Response schemas use `from_attributes=True`.
 
@@ -115,7 +115,7 @@ GET accepts an integer ID, including negative integers; a missing record returns
 
 `TicketApprove`, `TicketReject`, and `TicketCancel` require actor and accept optional comment. `TicketClose` adds a required, non-null `TicketOutcome`. Each schema currently defines its own actor/comment validators.
 
-### Pagination (planned)
+### Pagination
 
 `GET /tickets?status=open&limit=20&offset=0` requests up to 20 open tickets, newest first. The response envelope is:
 
@@ -130,7 +130,7 @@ GET accepts an integer ID, including negative integers; a missing record returns
 
 `items` contains ticket objects without history. `total` is the number matching the filter before pagination. Without a status filter, all statuses are eligible. The default limit is 20 and the maximum is 100.
 
-Recommended details to confirm: default offset of zero, reject negative offsets, require limits from 1 through 100, and order by `created_at DESC, id DESC` for deterministic ties. Offset pagination is not a fixed snapshot: new tickets or status changes can shift results between requests.
+Implemented validation defaults offset to zero, rejects negative offsets, and requires limits from 1 through 100. Invalid parameters, including unknown statuses, return `422`. Results use `created_at DESC, id DESC` for deterministic ties. The item query uses SQL LIMIT/OFFSET; a separate COUNT query applies the same optional status filter without pagination. Offset pagination is not a fixed snapshot: new tickets or status changes can shift results between requests.
 
 ### Conflicts
 
@@ -171,7 +171,7 @@ The current persistence/API test lifecycle is:
 4. Exercise API operations and committed database changes.
 5. Remove the test container and its temporary data afterward.
 
-The session-scoped `db_engine` fixture depends on `docker_compose` and `db_settings`. It runs migrations using explicit test environment variables, `check=True`, and a 60-second timeout, then creates an engine with dotenv loading disabled. Fixture teardown disposes of that engine before Docker teardown. The function-scoped `client` fixture creates a fresh app/TestClient with explicit test settings and lifespan cleanup. API apps create their own engines against the same test database. The local `approved_ticket` fixture prepares create/approve state for closure tests. There is no table cleanup between tests yet. Fixed project name and port assume serial runs; parallel runs require isolation.
+The session-scoped `db_engine` fixture depends on `docker_compose` and `db_settings`. It runs migrations using explicit test environment variables, `check=True`, and a 60-second timeout, then creates an engine with dotenv loading disabled. Fixture teardown disposes of that engine before Docker teardown. The function-scoped `client` fixture creates a fresh app/TestClient with explicit test settings and lifespan cleanup. API apps create their own engines against the same test database. The local `approved_ticket` fixture prepares create/approve state for closure tests. Listing tests clear events and tickets before and after each test in the disposable database; other tests continue to use their own record IDs. Tests run serially. Fixed project name and port assume serial runs; parallel runs require isolation.
 
 Remaining dedicated integration coverage includes:
 
@@ -180,15 +180,14 @@ Remaining dedicated integration coverage includes:
 - History ordering resolves timestamp ties by ID (normal multi-event history is covered).
 - A failed history insertion rolls back the associated ticket change.
 - Concurrent conflicting actions cannot both succeed.
-- Invalid create/approve requests leave no changes; list responses omit history and honor filtering/pagination when implemented.
+- Invalid create/approve requests leave no changes.
 
 ## Open decisions
 
-- List schemas and whether to adopt a unified error envelope
+- Whether to adopt a unified error envelope
 - Database session timezone and API timestamp serialization policy; timezone-aware columns are implemented, and UTC serialization is recommended
 - Additional indexes based on list queries and any database-level enforcement of append-only history
 - Lifecycle concurrency mechanism; current handlers already own a session for each request
-- Pagination edge validation and deterministic sort tie-breaker
 - Whether empty descriptions should become null (currently preserved); nonblank comments are preserved as supplied
 - Further container improvements such as live reload and app readiness checks, when needed
 - Handling tickets whose consuming application never reports completion
