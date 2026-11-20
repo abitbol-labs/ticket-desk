@@ -268,3 +268,153 @@ def test_approve_non_open_ticket_returns_409(
         stored = session.get(Ticket, ticket_id)
         assert stored is not None
         assert TicketDetail.model_validate(stored) == before
+
+
+@pytest.fixture
+def approved_ticket(client: TestClient) -> TicketDetail:
+    created = client.post(
+        "/tickets",
+        json={"title": "Deploy service", "description": "Staging", "actor": "deployer"},
+    )
+    assert created.status_code == 201
+    ticket_id = created.json()["id"]
+    approved = client.post(f"/tickets/{ticket_id}/approve", json={"actor": "reviewer"})
+    assert approved.status_code == 200
+    return TicketDetail.model_validate(approved.json())
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("outcome", [TicketOutcome.SUCCESS, TicketOutcome.FAILURE])
+def test_close_ticket(
+    client: TestClient,
+    db_engine: Engine,
+    approved_ticket: TicketDetail,
+    outcome: TicketOutcome,
+) -> None:
+    response = client.post(
+        f"/tickets/{approved_ticket.id}/close",
+        json={
+            "actor": "deployer",
+            "comment": "Work completed.",
+            "outcome": outcome.value,
+        },
+    )
+    assert response.status_code == 200
+    closed = TicketDetail.model_validate(response.json())
+    assert closed.id == approved_ticket.id
+    assert closed.status == TicketStatus.CLOSED
+    assert closed.outcome == outcome
+    assert closed.title == approved_ticket.title
+    assert closed.description == approved_ticket.description
+    assert closed.created_at == approved_ticket.created_at
+    assert closed.updated_at >= approved_ticket.updated_at
+    assert len(closed.events) == 3
+    assert closed.events[:-1] == approved_ticket.events
+    event = closed.events[-1]
+    assert event.ticket_id == closed.id
+    assert event.event_type == TicketEventType.CLOSED
+    assert event.outcome == outcome
+    assert event.actor == "deployer"
+    assert event.comment == "Work completed."
+    assert event.system_message == "Ticket closed."
+    assert event.created_at.utcoffset() is not None
+    with create_session_factory(db_engine)() as session:
+        stored = session.get(Ticket, closed.id)
+        assert stored is not None
+        assert TicketDetail.model_validate(stored) == closed
+
+
+@pytest.mark.integration
+def test_close_missing_ticket_returns_404(client: TestClient) -> None:
+    response = client.post(
+        "/tickets/-1/close", json={"actor": "deployer", "outcome": "success"}
+    )
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Ticket not found"}
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("retry_outcome", ["success", "failure"])
+def test_close_already_closed_ticket_returns_409(
+    client: TestClient,
+    db_engine: Engine,
+    approved_ticket: TicketDetail,
+    retry_outcome: str,
+) -> None:
+    first = client.post(
+        f"/tickets/{approved_ticket.id}/close",
+        json={"actor": "deployer", "outcome": "success"},
+    )
+    assert first.status_code == 200
+    assert first.json()["events"][-1]["comment"] is None
+    repeated = client.post(
+        f"/tickets/{approved_ticket.id}/close",
+        json={"actor": "another-actor", "outcome": retry_outcome, "comment": "Retry"},
+    )
+    assert repeated.status_code == 409
+    assert repeated.json() == {"detail": "Cannot close ticket with status 'closed'."}
+    fetched = client.get(f"/tickets/{approved_ticket.id}")
+    assert fetched.status_code == 200
+    assert fetched.json() == first.json()
+    with create_session_factory(db_engine)() as session:
+        stored = session.get(Ticket, approved_ticket.id)
+        assert stored is not None
+        assert TicketDetail.model_validate(stored) == TicketDetail.model_validate(
+            first.json()
+        )
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "status", [TicketStatus.OPEN, TicketStatus.REJECTED, TicketStatus.CANCELLED]
+)
+def test_close_non_approved_ticket_returns_409(
+    client: TestClient,
+    db_engine: Engine,
+    status: TicketStatus,
+) -> None:
+    created = client.post(
+        "/tickets", json={"title": "Deploy service", "actor": "deployer"}
+    )
+    assert created.status_code == 201
+    ticket_id = created.json()["id"]
+    # Rejection/cancellation endpoints are not implemented yet.
+    with create_session_factory(db_engine)() as session:
+        ticket = session.get(Ticket, ticket_id)
+        assert ticket is not None
+        ticket.status = status
+        session.commit()
+        before = TicketDetail.model_validate(ticket)
+    response = client.post(
+        f"/tickets/{ticket_id}/close", json={"actor": "deployer", "outcome": "success"}
+    )
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": f"Cannot close ticket with status '{status.value}'."
+    }
+    with create_session_factory(db_engine)() as session:
+        stored = session.get(Ticket, ticket_id)
+        assert stored is not None
+        assert TicketDetail.model_validate(stored) == before
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "outcome_fields", [{}, {"outcome": None}, {"outcome": "unknown"}]
+)
+def test_close_invalid_outcome_returns_422_without_changes(
+    client: TestClient,
+    db_engine: Engine,
+    approved_ticket: TicketDetail,
+    outcome_fields: dict[str, object],
+) -> None:
+    response = client.post(
+        f"/tickets/{approved_ticket.id}/close",
+        json={"actor": "deployer", **outcome_fields},
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "outcome"]
+    with create_session_factory(db_engine)() as session:
+        stored = session.get(Ticket, approved_ticket.id)
+        assert stored is not None
+        assert TicketDetail.model_validate(stored) == approved_ticket

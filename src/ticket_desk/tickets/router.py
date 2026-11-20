@@ -6,7 +6,12 @@ from ticket_desk.tickets.models import (
     TicketEventType,
     TicketStatus,
 )
-from ticket_desk.tickets.schemas import TicketApprove, TicketCreate, TicketDetail
+from ticket_desk.tickets.schemas import (
+    TicketApprove,
+    TicketClose,
+    TicketCreate,
+    TicketDetail,
+)
 
 router = APIRouter(prefix="/tickets", tags=["tickets"])
 
@@ -45,6 +50,39 @@ def approve_ticket(
                 actor=payload.actor,
                 system_message="Ticket approved.",
                 comment=payload.comment,
+            )
+        )
+
+        session.commit()
+
+        return TicketDetail.model_validate(ticket)
+
+
+@router.post("/{ticket_id}/close", response_model=TicketDetail)
+def close_ticket(
+    ticket_id: int, payload: TicketClose, request: Request
+) -> TicketDetail:
+    with request.app.state.session_factory() as session:
+        ticket: Ticket | None = session.get(Ticket, ticket_id)
+
+        if ticket is None:
+            raise HTTPException(status_code=404, detail="Ticket not found")
+
+        if ticket.status != TicketStatus.APPROVED:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Cannot close ticket with status '{ticket.status.value}'.",
+            )
+
+        ticket.status = TicketStatus.CLOSED
+        ticket.outcome = payload.outcome
+        ticket.events.append(
+            TicketEvent(
+                event_type=TicketEventType.CLOSED,
+                actor=payload.actor,
+                system_message="Ticket closed.",
+                comment=payload.comment,
+                outcome=payload.outcome,
             )
         )
 
