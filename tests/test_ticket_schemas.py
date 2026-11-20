@@ -2,7 +2,13 @@ import pytest
 from pydantic import ValidationError
 
 from ticket_desk.tickets.models import TicketOutcome
-from ticket_desk.tickets.schemas import TicketApprove, TicketClose, TicketCreate
+from ticket_desk.tickets.schemas import (
+    TicketApprove,
+    TicketCancel,
+    TicketClose,
+    TicketCreate,
+    TicketReject,
+)
 
 
 def test_ticket_create_trims_title_and_actor() -> None:
@@ -228,3 +234,109 @@ def test_ticket_close_requires_valid_outcome(
         TicketClose.model_validate({"actor": "deployer", **outcome_fields})
     assert exc_info.value.errors()[0]["loc"] == ("outcome",)
     assert exc_info.value.errors()[0]["type"] == error_type
+
+
+def test_ticket_reject_trims_actor() -> None:
+    payload = TicketReject(actor="  reviewer  ")
+    assert payload.actor == "reviewer"
+
+
+@pytest.mark.parametrize("actor", ["", " ", "\t\n"])
+def test_ticket_reject_rejects_blank_actor(actor: str) -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        TicketReject(actor=actor)
+    assert exc_info.value.errors()[0]["loc"] == ("actor",)
+    assert exc_info.value.errors()[0]["type"] == "string_too_short"
+
+
+def test_ticket_reject_requires_actor() -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        TicketReject.model_validate({})
+    assert exc_info.value.errors()[0]["loc"] == ("actor",)
+    assert exc_info.value.errors()[0]["type"] == "missing"
+
+
+@pytest.mark.parametrize(
+    ("actor", "comment", "field"),
+    [("x" * 101, None, "actor"), ("reviewer", "x" * 1001, "comment")],
+)
+def test_ticket_reject_rejects_exceeded_limits(
+    actor: str, comment: str | None, field: str
+) -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        TicketReject(actor=actor, comment=comment)
+    assert exc_info.value.errors()[0]["loc"] == (field,)
+    assert exc_info.value.errors()[0]["type"] == "string_too_long"
+
+
+def test_ticket_reject_accepts_length_limits_after_trimming() -> None:
+    payload = TicketReject(actor=" " + "x" * 100 + " ", comment="x" * 1000)
+    assert payload.actor == "x" * 100
+    assert payload.comment == "x" * 1000
+
+
+def test_ticket_reject_comment_defaults_to_none() -> None:
+    assert TicketReject(actor="reviewer").comment is None
+
+
+@pytest.mark.parametrize("comment", [None, "", " ", "\t\n"])
+def test_ticket_reject_blank_comment_is_none(comment: str | None) -> None:
+    assert TicketReject(actor="reviewer", comment=comment).comment is None
+
+
+def test_ticket_reject_preserves_nonblank_comment() -> None:
+    comment = "  Ready to deploy.  "
+    assert TicketReject(actor="reviewer", comment=comment).comment == comment
+
+
+def test_ticket_cancel_trims_actor() -> None:
+    payload = TicketCancel(actor="  reviewer  ")
+    assert payload.actor == "reviewer"
+
+
+@pytest.mark.parametrize("actor", ["", " ", "\t\n"])
+def test_ticket_cancel_rejects_blank_actor(actor: str) -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        TicketCancel(actor=actor)
+    assert exc_info.value.errors()[0]["loc"] == ("actor",)
+    assert exc_info.value.errors()[0]["type"] == "string_too_short"
+
+
+def test_ticket_cancel_requires_actor() -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        TicketCancel.model_validate({})
+    assert exc_info.value.errors()[0]["loc"] == ("actor",)
+    assert exc_info.value.errors()[0]["type"] == "missing"
+
+
+@pytest.mark.parametrize(
+    ("actor", "comment", "field"),
+    [("x" * 101, None, "actor"), ("reviewer", "x" * 1001, "comment")],
+)
+def test_ticket_cancel_rejects_exceeded_limits(
+    actor: str, comment: str | None, field: str
+) -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        TicketCancel(actor=actor, comment=comment)
+    assert exc_info.value.errors()[0]["loc"] == (field,)
+    assert exc_info.value.errors()[0]["type"] == "string_too_long"
+
+
+def test_ticket_cancel_accepts_length_limits_after_trimming() -> None:
+    payload = TicketCancel(actor=" " + "x" * 100 + " ", comment="x" * 1000)
+    assert payload.actor == "x" * 100
+    assert payload.comment == "x" * 1000
+
+
+def test_ticket_cancel_comment_defaults_to_none() -> None:
+    assert TicketCancel(actor="reviewer").comment is None
+
+
+@pytest.mark.parametrize("comment", [None, "", " ", "\t\n"])
+def test_ticket_cancel_blank_comment_is_none(comment: str | None) -> None:
+    assert TicketCancel(actor="reviewer", comment=comment).comment is None
+
+
+def test_ticket_cancel_preserves_nonblank_comment() -> None:
+    comment = "  Ready to deploy.  "
+    assert TicketCancel(actor="reviewer", comment=comment).comment == comment

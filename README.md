@@ -8,7 +8,7 @@ For example, an infrastructure deployer can create a ticket, poll until a separa
 
 The FastAPI application exposes a tested `/health` endpoint. Settings loading and validation are implemented and tested. Docker Compose runs PostgreSQL for local development, and SQLAlchemy models define tickets and their events, including relationships and constraints.
 
-Ticket creation and retrieval with history are implemented and tested against PostgreSQL. The project includes request/response schemas, engine/session factories, application lifespan cleanup, the initial Alembic migration, and ticket/event persistence and outcome-constraint tests. Approval, rejection, cancellation, closure, listing, and application containerization remain planned. Database tables are created through migrations, not application startup.
+Ticket creation and retrieval with history are implemented and tested against PostgreSQL. The project includes request/response schemas, engine/session factories, application lifespan cleanup, the initial Alembic migration, and ticket/event persistence and outcome-constraint tests. Approval, rejection, cancellation, and closure are implemented with history and transition checks. Listing and application containerization remain planned. Database tables are created through migrations, not application startup.
 
 Its scope is deliberately small: provide a standalone integration target for ticket creation, approval, and completion tracking.
 
@@ -133,9 +133,27 @@ Retrieve it using the returned ID (replace `1`):
 curl -i http://127.0.0.1:8000/tickets/1
 ```
 
-Expect `200 OK` with ticket details and history, or `404` with `{"detail":"Ticket not found"}` for a missing integer ID. These paths have no API version prefix. Listing and lifecycle action endpoints are not implemented yet.
+Expect `200 OK` with ticket details and history, or `404` with `{"detail":"Ticket not found"}` for a missing integer ID. These paths have no API version prefix. Listing is not implemented yet.
 
 Creation requires a title and actor, trimmed before their 200- and 100-character limits are checked. Empty or whitespace-only values are rejected. Description is optional with a 2,000-character limit. Comment is optional with a 1,000-character limit; blank comments become null and nonblank text is preserved. Invalid request data uses FastAPI's standard `422` response.
+
+## Approve, close, reject, or cancel
+
+Use the ID returned by creation in place of `1`. Approve an open ticket, then report the completed work:
+
+```sh
+curl -i -X POST http://127.0.0.1:8000/tickets/1/approve \
+  -H 'Content-Type: application/json' \
+  -d '{"actor":"reviewer","comment":"Approved for staging."}'
+
+curl -i -X POST http://127.0.0.1:8000/tickets/1/close \
+  -H 'Content-Type: application/json' \
+  -d '{"actor":"infra-deployer","outcome":"success","comment":"Deployment completed."}'
+```
+
+Alternatively, POST to `/tickets/{id}/reject` or `/tickets/{id}/cancel` while the ticket is open, with an actor and optional comment. Rejection and cancellation leave the outcome null. Closure requires an approved ticket and an outcome of `success` or `failure`, recorded on both the ticket and closure event.
+
+Successful actions return `200` with full history. Missing tickets return `404`; repeated or invalid transitions return `409` without modifying the ticket or history. Invalid request data returns `422`. Actor/comment validation follows the creation rules. Current transition checks handle sequential requests; concurrent conflicting requests are not yet protected by locking or conditional updates.
 
 ## Run and check PostgreSQL
 
@@ -235,7 +253,7 @@ Unit tests require neither Docker nor a running Uvicorn server:
 - `tests/test_health.py` passes explicit settings to the app factory, disables `.env` loading, and uses `TestClient` to check the configured health response.
 - `tests/test_config.py` checks environment and temporary `.env` loading, environment precedence, required settings, blank host/user/database names, the default port, and port validation.
 - `tests/test_lifespan.py` checks deferred engine creation, session-factory storage, and engine disposal during normal shutdown and failed startup, using mocks.
-- `tests/test_ticket_schemas.py` checks title/actor trimming and blank rejection, blank-comment normalization, optional defaults, and all four field-length limits.
+- `tests/test_ticket_schemas.py` checks title/actor trimming and blank rejection, blank-comment normalization, optional defaults, and field-length limits, and actor/comment validation for every action schema. Closure tests also cover required outcome values.
 
 Dedicated tests for importing without configuration and for the factory's default-settings path remain to be added.
 
@@ -245,11 +263,13 @@ The session-scoped fixture in `tests/conftest.py` uses `tests/compose.test.yml` 
 
 Startup uses `up -d --wait --wait-timeout 60` with a 120-second subprocess timeout. Teardown attempts `down` in `finally`, including after startup or test failure, with a 30-second timeout. Docker or provisioning failures fail the integration test. The fixed project name and port assume one test run at a time.
 
+The function-scoped `client` fixture in `tests/conftest.py` creates a fresh app and TestClient per API test, including lifespan startup/shutdown. It depends on the migrated test database. Health/lifespan unit tests retain their separate setup without Docker.
+
 The session-scoped `db_engine` fixture applies migrations once in a blocking subprocess with explicit test database variables, creates an engine from test settings with dotenv loading disabled, and disposes of it before container teardown. Rows remain between tests in a run; tests create their own records and use returned IDs rather than depending on earlier tests.
 
 - `tests/test_ticket_model.py` verifies defaults, closed tickets requiring outcomes, open tickets rejecting an outcome, and successful persistence of both closing outcomes.
 - `tests/test_ticket_event_model.py` verifies creation-event persistence and both relationship directions, the event/outcome constraint, and both valid closing outcomes.
-- `tests/test_ticket_api.py` uses `TestClient` and the real test database to verify POST response and independent persistence, timezone-aware creation timestamps, GET with history, and missing-ticket `404`. The GET test creates its own ticket. These are in-process API integration tests, not deployed-container HTTP tests.
+- `tests/test_ticket_api.py` uses `TestClient` and the real test database to verify POST response and independent persistence, timezone-aware creation timestamps, GET with history, and missing-ticket `404`. The GET test creates its own ticket. It also covers all four lifecycle actions, both closing outcomes, unchanged data/history on conflicts, and invalid close/reject/cancel requests. These are in-process API integration tests, not deployed-container HTTP tests.
 
 Multi-event ordering, nonexistent-ticket foreign-key rejection, downgrade/re-upgrade, injected transaction failures, and concurrent transitions still need dedicated tests. There is no table cleanup between tests yet. CI runs the full suite, including provisioning the test database.
 
@@ -267,7 +287,6 @@ On Windows, `scripts\py_validate.cmd` checks lint, formatting, and types, then r
 
 ## Next implementation steps
 
-1. Implement a first lifecycle action, approval, with its event and focused API tests; then rejection, cancellation, and closure.
+1. Add the application to Compose and document its deployment/migration flow for manual API testing.
 2. Add listing, status filtering, and pagination. Introduce test-data cleanup when list/count assertions need isolation.
-3. Extend transaction, concurrency, and remaining model/migration coverage as the related behavior is built.
-4. Containerize the application and document its deployment/migration flow.
+3. Add concurrency protection and failure-injection coverage, followed by remaining model/migration checks.

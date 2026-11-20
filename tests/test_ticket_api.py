@@ -418,3 +418,141 @@ def test_close_invalid_outcome_returns_422_without_changes(
         stored = session.get(Ticket, approved_ticket.id)
         assert stored is not None
         assert TicketDetail.model_validate(stored) == approved_ticket
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "action,status",
+    [("reject", TicketStatus.REJECTED), ("cancel", TicketStatus.CANCELLED)],
+)
+@pytest.mark.parametrize("comment", [None, "No longer needed."])
+def test_reject_or_cancel_ticket(
+    client: TestClient,
+    db_engine: Engine,
+    action: str,
+    status: TicketStatus,
+    comment: str | None,
+) -> None:
+    created = client.post(
+        "/tickets",
+        json={"title": "Deploy service", "description": "Staging", "actor": "deployer"},
+    )
+    assert created.status_code == 201
+    original = TicketDetail.model_validate(created.json())
+    payload = {"actor": "reviewer"}
+    if comment is not None:
+        payload["comment"] = comment
+    response = client.post(f"/tickets/{original.id}/{action}", json=payload)
+    assert response.status_code == 200
+    result = TicketDetail.model_validate(response.json())
+    assert result.id == original.id
+    assert result.status == status
+    assert result.outcome is None
+    assert result.title == original.title
+    assert result.description == original.description
+    assert result.created_at == original.created_at
+    assert result.updated_at >= original.updated_at
+    assert len(result.events) == 2
+    assert result.events[0] == original.events[0]
+    event = result.events[-1]
+    assert event.ticket_id == original.id
+    assert event.event_type == TicketEventType(status.value)
+    assert event.actor == "reviewer"
+    assert event.comment == comment
+    assert event.system_message == f"Ticket {status.value}."
+    assert event.outcome is None
+    assert event.created_at.utcoffset() is not None
+    with create_session_factory(db_engine)() as session:
+        stored = session.get(Ticket, original.id)
+        assert stored is not None
+        assert TicketDetail.model_validate(stored) == result
+    # Repeating the operation must preserve timestamps and history, too.
+    repeated = client.post(
+        f"/tickets/{original.id}/{action}", json={"actor": "another-actor"}
+    )
+    assert repeated.status_code == 409
+    assert repeated.json() == {
+        "detail": f"Cannot {action} ticket with status '{status.value}'."
+    }
+    with create_session_factory(db_engine)() as session:
+        stored = session.get(Ticket, original.id)
+        assert stored is not None
+        assert TicketDetail.model_validate(stored) == result
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("action", ["reject", "cancel"])
+def test_reject_or_cancel_missing_ticket_returns_404(
+    client: TestClient, action: str
+) -> None:
+    response = client.post(f"/tickets/-1/{action}", json={"actor": "reviewer"})
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Ticket not found"}
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("action", ["reject", "cancel"])
+@pytest.mark.parametrize(
+    "status,outcome",
+    [
+        (TicketStatus.APPROVED, None),
+        (TicketStatus.REJECTED, None),
+        (TicketStatus.CANCELLED, None),
+        (TicketStatus.CLOSED, TicketOutcome.SUCCESS),
+        (TicketStatus.CLOSED, TicketOutcome.FAILURE),
+    ],
+)
+def test_reject_or_cancel_non_open_ticket_returns_409(
+    client: TestClient,
+    db_engine: Engine,
+    action: str,
+    status: TicketStatus,
+    outcome: TicketOutcome | None,
+) -> None:
+    # Seed each disallowed state independently of other action endpoints.
+    with create_session_factory(db_engine)() as session:
+        ticket = Ticket(title="Existing ticket", status=status, outcome=outcome)
+        session.add(ticket)
+        session.commit()
+        before = TicketDetail.model_validate(ticket)
+    response = client.post(f"/tickets/{before.id}/{action}", json={"actor": "reviewer"})
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": f"Cannot {action} ticket with status '{status.value}'."
+    }
+    with create_session_factory(db_engine)() as session:
+        stored = session.get(Ticket, before.id)
+        assert stored is not None
+        assert TicketDetail.model_validate(stored) == before
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("action", ["reject", "cancel"])
+@pytest.mark.parametrize(
+    "payload,field",
+    [
+        ({}, "actor"),
+        ({"actor": " "}, "actor"),
+        ({"actor": "x" * 101}, "actor"),
+        ({"actor": "reviewer", "comment": "x" * 1001}, "comment"),
+    ],
+)
+def test_reject_or_cancel_invalid_request_leaves_ticket_unchanged(
+    client: TestClient,
+    db_engine: Engine,
+    action: str,
+    payload: dict[str, str],
+    field: str,
+) -> None:
+    created = client.post(
+        "/tickets", json={"title": "Deploy service", "actor": "deployer"}
+    )
+    assert created.status_code == 201
+    before = TicketDetail.model_validate(created.json())
+    response = client.post(f"/tickets/{before.id}/{action}", json=payload)
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", field]
+    with create_session_factory(db_engine)() as session:
+        stored = session.get(Ticket, before.id)
+        assert stored is not None
+        assert TicketDetail.model_validate(stored) == before

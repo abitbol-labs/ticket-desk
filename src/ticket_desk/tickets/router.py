@@ -8,12 +8,36 @@ from ticket_desk.tickets.models import (
 )
 from ticket_desk.tickets.schemas import (
     TicketApprove,
+    TicketCancel,
     TicketClose,
     TicketCreate,
     TicketDetail,
+    TicketReject,
 )
 
 router = APIRouter(prefix="/tickets", tags=["tickets"])
+
+
+@router.post("", response_model=TicketDetail, status_code=201)
+def create_ticket(payload: TicketCreate, request: Request) -> TicketDetail:
+    with request.app.state.session_factory() as session:
+        ticket = Ticket(
+            title=payload.title,
+            description=payload.description,
+        )
+        ticket.events.append(
+            TicketEvent(
+                event_type=TicketEventType.CREATED,
+                actor=payload.actor,
+                system_message="Ticket created.",
+                comment=payload.comment,
+            )
+        )
+
+        session.add(ticket)
+        session.commit()
+
+        return TicketDetail.model_validate(ticket)
 
 
 @router.get("/{ticket_id}", response_model=TicketDetail)
@@ -91,23 +115,63 @@ def close_ticket(
         return TicketDetail.model_validate(ticket)
 
 
-@router.post("", response_model=TicketDetail, status_code=201)
-def create_ticket(payload: TicketCreate, request: Request) -> TicketDetail:
+@router.post("/{ticket_id}/reject", response_model=TicketDetail)
+def reject_ticket(
+    ticket_id: int, payload: TicketReject, request: Request
+) -> TicketDetail:
     with request.app.state.session_factory() as session:
-        ticket = Ticket(
-            title=payload.title,
-            description=payload.description,
-        )
+        ticket = session.get(Ticket, ticket_id)
+
+        if ticket is None:
+            raise HTTPException(status_code=404, detail="Ticket not found")
+
+        if ticket.status != TicketStatus.OPEN:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Cannot reject ticket with status '{ticket.status.value}'.",
+            )
+
+        ticket.status = TicketStatus.REJECTED
         ticket.events.append(
             TicketEvent(
-                event_type=TicketEventType.CREATED,
+                event_type=TicketEventType.REJECTED,
                 actor=payload.actor,
-                system_message="Ticket created.",
+                system_message="Ticket rejected.",
                 comment=payload.comment,
             )
         )
 
-        session.add(ticket)
+        session.commit()
+
+        return TicketDetail.model_validate(ticket)
+
+
+@router.post("/{ticket_id}/cancel", response_model=TicketDetail)
+def cancel_ticket(
+    ticket_id: int, payload: TicketCancel, request: Request
+) -> TicketDetail:
+    with request.app.state.session_factory() as session:
+        ticket = session.get(Ticket, ticket_id)
+
+        if ticket is None:
+            raise HTTPException(status_code=404, detail="Ticket not found")
+
+        if ticket.status != TicketStatus.OPEN:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Cannot cancel ticket with status '{ticket.status.value}'.",
+            )
+
+        ticket.status = TicketStatus.CANCELLED
+        ticket.events.append(
+            TicketEvent(
+                event_type=TicketEventType.CANCELLED,
+                actor=payload.actor,
+                system_message="Ticket cancelled.",
+                comment=payload.comment,
+            )
+        )
+
         session.commit()
 
         return TicketDetail.model_validate(ticket)

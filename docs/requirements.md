@@ -1,6 +1,6 @@
 # Requirements
 
-This document records requirements for the complete initial version, not a claim that every feature is available. Health, ticket creation and retrieval with history, schemas, configuration, engine/session lifecycle, PostgreSQL setup, models, and the initial migration are implemented. Tests cover those paths and representative ticket/event outcome constraints. Lifecycle actions, listing/pagination, and application containerization remain planned. See the [README](../README.md) for running and testing instructions and [Design](design.md#open-decisions) for unresolved choices.
+This document records requirements for the complete initial version, not a claim that every feature is available. Health, ticket creation and retrieval with history, schemas, configuration, engine/session lifecycle, PostgreSQL setup, models, and the initial migration are implemented. Tests cover those paths and representative ticket/event outcome constraints. All four lifecycle actions are implemented and tested for sequential requests. Listing/pagination, application containerization, and concurrency protection remain planned. See the [README](../README.md) for running and testing instructions and [Design](design.md#open-decisions) for unresolved choices.
 
 ## Purpose
 
@@ -84,8 +84,8 @@ Example display: `Ticket rejected. This is no longer needed.` The system supplie
 ## Action responses and conflicts
 
 - Creation returns `201` with the ticket and its creation event in `events`.
-- Successful lifecycle actions return the updated ticket with its full history.
-- Repeating an action returns `409 Conflict` with a useful message, such as `Ticket is already approved.`
+- Successful lifecycle actions return `200` with the updated ticket and its full history.
+- Repeating an action returns `409 Conflict` with a useful message, such as `Cannot approve ticket with status 'approved'.`
 - Other invalid transitions also return `409 Conflict`, explaining why the action is unavailable.
 - Invalid or repeated actions leave persisted ticket data and history unchanged.
 
