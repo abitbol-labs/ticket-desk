@@ -1,4 +1,6 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from threading import Barrier
 
 import pytest
 from fastapi.testclient import TestClient
@@ -556,3 +558,52 @@ def test_reject_or_cancel_invalid_request_leaves_ticket_unchanged(
         stored = session.get(Ticket, before.id)
         assert stored is not None
         assert TicketDetail.model_validate(stored) == before
+
+
+@pytest.mark.integration
+def test_concurrent_approvals_only_one_succeeds(
+    client: TestClient,
+    db_engine: Engine,
+) -> None:
+    created = client.post(
+        "/tickets", json={"title": "Deploy service", "actor": "deployer"}
+    )
+
+    assert created.status_code == 201
+
+    ticket = TicketDetail.model_validate(created.json())
+    ticket_id = ticket.id
+
+    barrier = Barrier(2)
+
+    def approve(actor: str) -> int:
+        barrier.wait(timeout=5)
+        response = client.post(
+            f"/tickets/{ticket_id}/approve",
+            json={"actor": actor},
+        )
+        return response.status_code
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(approve, "reviewer-one")
+        second = executor.submit(approve, "reviewer-two")
+
+        status = [
+            first.result(timeout=10),
+            second.result(timeout=10),
+        ]
+
+    assert sorted(status) == [200, 409]
+
+    with create_session_factory(db_engine)() as session:
+        stored = session.get(Ticket, ticket_id)
+
+        assert stored is not None
+        assert stored.status == TicketStatus.APPROVED
+        assert stored.outcome is None
+        assert len(stored.events) == 2
+        assert stored.events[0].event_type == TicketEventType.CREATED
+
+        approval = stored.events[1]
+        assert approval.event_type == TicketEventType.APPROVED
+        assert approval.actor in {"reviewer-one", "reviewer-two"}

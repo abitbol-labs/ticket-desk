@@ -8,7 +8,7 @@ For example, an infrastructure deployer can create a ticket, poll until a separa
 
 The FastAPI application exposes a tested `/health` endpoint. Settings loading and validation are implemented and tested. Docker Compose runs the API and PostgreSQL for local development, and SQLAlchemy models define tickets and their events, including relationships and constraints.
 
-Ticket creation and retrieval with history are implemented and tested against PostgreSQL. The project includes request/response schemas, engine/session factories, application lifespan cleanup, the initial Alembic migration, and ticket/event persistence and outcome-constraint tests. Approval, rejection, cancellation, and closure are implemented with history and transition checks. Listing with status filtering and pagination is implemented. Concurrency protection remains planned. Database tables are created through migrations, not application startup.
+Ticket creation and retrieval with history are implemented and tested against PostgreSQL. The project includes request/response schemas, engine/session factories, application lifespan cleanup, the initial Alembic migration, and ticket/event persistence and outcome-constraint tests. Approval, rejection, cancellation, and closure are implemented with history and transition checks. Listing with status filtering and pagination is implemented. Approval uses a conditional update; concurrency protection for the other transitions remains outstanding. Database tables are created through migrations, not application startup.
 
 Its scope is deliberately small: provide a standalone integration target for ticket creation, approval, and completion tracking.
 
@@ -210,7 +210,7 @@ curl -i -X POST http://127.0.0.1:8000/tickets/1/close \
 
 Alternatively, POST to `/tickets/{id}/reject` or `/tickets/{id}/cancel` while the ticket is open, with an actor and optional comment. Rejection and cancellation leave the outcome null. Closure requires an approved ticket and an outcome of `success` or `failure`, recorded on both the ticket and closure event.
 
-Successful actions return `200` with full history. Missing tickets return `404`; repeated or invalid transitions return `409` without modifying the ticket or history. Invalid request data returns `422`. Actor/comment validation follows the creation rules. Current transition checks handle sequential requests; concurrent conflicting requests are not yet protected by locking or conditional updates.
+Successful actions return `200` with full history. Missing tickets return `404`; repeated or invalid transitions return `409` without modifying the ticket or history. Invalid request data returns `422`. Actor/comment validation follows the creation rules. Approval updates only rows whose status is still open, using a conditional UPDATE with RETURNING. Rejection, cancellation, and closure still read then modify the row, so concurrent conflicting actions are not fully protected yet.
 
 ## Run and check PostgreSQL
 
@@ -330,7 +330,7 @@ The session-scoped `db_engine` fixture applies migrations once in a blocking sub
 
 `tests/test_ticket_list.py` covers defaults, all status filters, total counts, page boundaries, empty results, timestamp/ID ordering, omitted history, and invalid query parameters. Its local cleanup fixture deletes events before tickets in the disposable test database only.
 
-Explicit event timestamp-tie ordering, nonexistent-ticket foreign-key rejection, downgrade/re-upgrade, injected transaction failures, and concurrent transitions still need dedicated tests. Listing tests clear events and tickets before and after each test in the disposable database; other tests continue to use their own record IDs. Tests run serially. CI runs the full suite, including provisioning the test database.
+Explicit event timestamp-tie ordering, nonexistent-ticket foreign-key rejection, downgrade/re-upgrade, injected transaction failures, and deterministically overlapping concurrent transitions still need dedicated tests. The approval test starts two requests using ThreadPoolExecutor and Barrier, checks one 200 and one 409, and verifies exactly one persisted approval event. The barrier aligns request starts but does not guarantee database overlap, so it is not yet a reliable regression test for the original race. Listing tests clear events and tickets before and after each test in the disposable database; other tests continue to use their own record IDs. Tests run serially. CI runs the full suite, including provisioning the test database.
 
 Run lint, formatting validation, and type checks:
 
@@ -346,5 +346,5 @@ On Windows, `scripts\py_validate.cmd` checks lint, formatting, and types, then r
 
 ## Next implementation steps
 
-1. Add concurrency protection for lifecycle transitions, with simultaneous-request tests.
+1. Strengthen approval concurrency testing to guarantee database overlap, then extend conditional updates to rejection, cancellation, and closure with competing-action tests.
 2. Add failure-injection coverage and remaining model/migration checks.

@@ -1,7 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from ticket_desk.tickets.models import (
     Ticket,
@@ -94,18 +94,32 @@ def approve_ticket(
     ticket_id: int, payload: TicketApprove, request: Request
 ) -> TicketDetail:
     with request.app.state.session_factory() as session:
-        ticket: Ticket | None = session.get(Ticket, ticket_id)
+        statement = (
+            update(Ticket)
+            .where(
+                Ticket.id == ticket_id,
+                Ticket.status == TicketStatus.OPEN,
+            )
+            .values(status=TicketStatus.APPROVED)
+            .returning(Ticket)
+        )
+
+        ticket = session.scalars(statement).one_or_none()
 
         if ticket is None:
-            raise HTTPException(status_code=404, detail="Ticket not found")
+            existing_ticket = session.get(Ticket, ticket_id)
 
-        if ticket.status != TicketStatus.OPEN:
+            if existing_ticket is None:
+                raise HTTPException(status_code=404, detail="Ticket not found")
+
             raise HTTPException(
                 status_code=409,
-                detail=f"Cannot approve ticket with status '{ticket.status.value}'.",
+                detail=(
+                    "Cannot approve ticket with status "
+                    f"'{existing_ticket.status.value}'."
+                ),
             )
 
-        ticket.status = TicketStatus.APPROVED
         ticket.events.append(
             TicketEvent(
                 event_type=TicketEventType.APPROVED,

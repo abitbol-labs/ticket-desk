@@ -22,7 +22,7 @@ Use synchronous FastAPI handlers for database operations and synchronous SQLAlch
 
 The `app` service builds from the Dockerfile and runs Uvicorn on container port 8000, published at `127.0.0.1:8000`. It connects to `db:5432` using explicit Compose environment variables and waits for the database health check. Local Uvicorn remains an alternative. Docker Compose runs PostgreSQL 18 as the `db` service, exposing port 5432 on `127.0.0.1`. A named `pgdata` volume is mounted at `/var/lib/postgresql` to preserve development data. The selected Python driver is Psycopg 3, installed with the `psycopg[binary]` extra.
 
-Configuration, models, engine/session factories, application lifespan, the initial migration, creation/retrieval endpoints, schemas, and PostgreSQL model/API integration tests are implemented. All lifecycle endpoints are implemented for sequential requests. Listing with status filtering and pagination is implemented. Concurrency protection remains planned. See the [README](../README.md) for running and testing instructions.
+Configuration, models, engine/session factories, application lifespan, the initial migration, creation/retrieval endpoints, schemas, and PostgreSQL model/API integration tests are implemented. All lifecycle endpoints are implemented for sequential requests. Listing with status filtering and pagination is implemented. Approval uses a conditional update; concurrency protection for the other transitions remains outstanding. See the [README](../README.md) for running and testing instructions.
 
 The Dockerfile uses Python 3.14 slim, installs uv through pip, copies source, and installs locked dependencies without the dev group. The app runs from `/app/.venv` with no source bind mount or reload. `.dockerignore` excludes `.env`, `.venv`, `.git`, `.tmp`, and caches. Migrations run explicitly through `docker compose exec app alembic upgrade head`. The app currently has no container health check; `/health` is an API-only check.
 
@@ -77,7 +77,7 @@ History is designed as append-only: successful actions add entries rather than r
 - `Ticket.events` and `TicketEvent.ticket` form a bidirectional one-to-many relationship. Loading `Ticket.events` orders results by `created_at`, then `id`, ascending. Explicit event queries must specify ordering themselves.
 - Timestamps use `DateTime(timezone=True)` and a server default of `now()`. Ticket `updated_at` also uses SQLAlchemy `onupdate=func.now()`; this is not a PostgreSQL update trigger. Events have no `updated_at` column.
 
-Initial revision `ed7e02d1108c` creates these tables and constraints. Upgrade and representative invalid-outcome rejection cases pass against PostgreSQL. The shared `ticket_outcome` type is created once. Downgrade drops both tables before removing all three enum types; downgrade execution is not yet tested. Input normalization is implemented in the request schema. Immutable fields are protected by the lack of an edit endpoint, not database constraints. Handlers check the allowed source status before changing the ticket; concurrent transitions are not yet protected.
+Initial revision `ed7e02d1108c` creates these tables and constraints. Upgrade and representative invalid-outcome rejection cases pass against PostgreSQL. The shared `ticket_outcome` type is created once. Downgrade drops both tables before removing all three enum types; downgrade execution is not yet tested. Input normalization is implemented in the request schema. Immutable fields are protected by the lack of an edit endpoint, not database constraints. Approval checks the source status within its UPDATE statement. Other lifecycle handlers still check status after reading the row, leaving cross-action races unresolved.
 
 Alembic's `migrations/env.py` imports the models to populate `ModelBase.metadata`. Online migrations load `Settings`, create an engine, run migrations through a connection, and dispose of the engine in `finally`. The offline function remains the generated template using the placeholder INI URL; offline SQL generation is not currently supported by this configuration.
 
@@ -145,11 +145,13 @@ Handlers return `Cannot {action} ticket with status '{status}'.` and leave data,
 
 Each creation or transition must persist the ticket change and history entry in one database transaction. A history insertion failure must roll back the ticket change as well.
 
-Concurrent callers must not both act successfully on the same previously open state. Implementation options include locking the ticket row during a transaction or using a conditional update that checks the expected status. The mechanism is still to be selected and tested against PostgreSQL.
+Approval uses update(Ticket) with ID and open-status predicates, values(status=APPROVED), and returning(Ticket). session.scalars(statement).one_or_none() executes the update and returns the ORM object or None. On no match, a separate lookup distinguishes 404 from 409. The event is appended only after a successful update and shares its transaction. Rejection, cancellation, and closure still need the same protection; approval alone does not prevent conflicting actions from succeeding.
 
-The native enums and check constraints validate each row; they do not enforce transitions or require a matching history row. Creation and all lifecycle handlers commit ticket and event together. Closure writes the supplied outcome to both records. Failure-injection testing remains to be added. Current reads use session.get without a row lock or conditional update, so simultaneous requests can both pass the source-status check.
+The native enums and check constraints validate each row; they do not enforce transitions or require a matching history row. Creation and all lifecycle handlers commit ticket and event together. Closure writes the supplied outcome to both records. Failure-injection testing remains to be added. Reject/cancel/close still use session.get without a row lock or conditional update, so simultaneous requests involving those handlers can pass stale source-status checks.
 
 ## Testing
+
+The approval concurrency test starts two threads with a Barrier, expects one 200 and one 409, and queries a fresh session to verify approved status, null outcome, and exactly one approval event. Request-start synchronization does not guarantee database overlap; strengthening this regression test is next.
 
 Current coverage includes health, configuration, lifespan, creation-schema validation, PostgreSQL connectivity, ticket/event persistence and relationships, representative invalid outcome checks, both valid closing outcomes, and create/get plus all lifecycle API integration tests including missing-ticket handling, conflicts, and selected invalid requests. API tests use TestClient with explicit test settings and real PostgreSQL, not a deployed HTTP server. The POST test compares response IDs/values/timestamps with independently queried records and checks timestamp awareness and a two-second-tolerance request window.
 
@@ -187,7 +189,7 @@ Remaining dedicated integration coverage includes:
 - Whether to adopt a unified error envelope
 - Database session timezone and API timestamp serialization policy; timezone-aware columns are implemented, and UTC serialization is recommended
 - Additional indexes based on list queries and any database-level enforcement of append-only history
-- Lifecycle concurrency mechanism; current handlers already own a session for each request
+- Extend the approval conditional-update approach to other actions and verify deterministic race behavior
 - Whether empty descriptions should become null (currently preserved); nonblank comments are preserved as supplied
 - Further container improvements such as live reload and app readiness checks, when needed
 - Handling tickets whose consuming application never reports completion
