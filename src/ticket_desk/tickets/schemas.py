@@ -53,3 +53,22 @@ class TicketEventRead(BaseModel):
 
 class TicketDetail(TicketRead):
     events: list[TicketEventRead]
+
+
+class TicketApprove(BaseModel):
+    actor: str = Field(min_length=1, max_length=100)
+    comment: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("actor", mode="before")
+    @classmethod
+    def trim_required_strings(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+    @field_validator("comment", mode="before")
+    @classmethod
+    def blank_comment_to_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value

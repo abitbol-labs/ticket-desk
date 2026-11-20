@@ -4,31 +4,21 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
-from ticket_desk.config import Settings
 from ticket_desk.database import create_session_factory
-from ticket_desk.main import create_app
-from ticket_desk.tickets.models import Ticket, TicketEventType, TicketStatus
+from ticket_desk.tickets.models import (
+    Ticket,
+    TicketEventType,
+    TicketOutcome,
+    TicketStatus,
+)
 from ticket_desk.tickets.schemas import TicketDetail, TicketEventRead
 
 
 @pytest.mark.integration
 def test_ticket_creation(
     db_engine: Engine,
-    db_settings: dict[str, str],
+    client: TestClient,
 ) -> None:
-    settings = Settings(
-        app_title="Test Ticket Desk API",
-        app_version="1.1.1",
-        db_host=db_settings["db_host"],
-        db_port=int(db_settings["db_port"]),
-        db_name=db_settings["db_name"],
-        db_user=db_settings["db_user"],
-        db_password=db_settings["db_password"],
-        _env_file=None,  # pyright: ignore[reportCallIssue]
-    )
-
-    app = create_app(settings)
-
     test_title = "Test onboarding service"
     test_description = "Test onboarding a new AWS service."
     test_actor = "test-actor"
@@ -41,10 +31,9 @@ def test_ticket_creation(
         "comment": test_comment,
     }
 
-    with TestClient(app) as client:
-        dt_before = datetime.now(UTC)
-        response = client.post("/tickets", json=payload)
-        dt_after = datetime.now(UTC)
+    dt_before = datetime.now(UTC)
+    response = client.post("/tickets", json=payload)
+    dt_after = datetime.now(UTC)
 
     assert response.status_code == 201
 
@@ -107,23 +96,7 @@ def test_ticket_creation(
 
 
 @pytest.mark.integration
-def test_get_ticket(
-    db_engine: Engine,
-    db_settings: dict[str, str],
-) -> None:
-    settings = Settings(
-        app_title="Test Ticket Desk API",
-        app_version="1.1.1",
-        db_host=db_settings["db_host"],
-        db_port=int(db_settings["db_port"]),
-        db_name=db_settings["db_name"],
-        db_user=db_settings["db_user"],
-        db_password=db_settings["db_password"],
-        _env_file=None,  # pyright: ignore[reportCallIssue]
-    )
-
-    app = create_app(settings)
-
+def test_get_ticket(client: TestClient) -> None:
     # create a ticket using api post
     test_title = "Test onboarding service"
     test_description = "Test onboarding a new AWS service."
@@ -137,15 +110,14 @@ def test_get_ticket(
         "comment": test_comment,
     }
 
-    with TestClient(app) as client:
-        create_response = client.post("/tickets", json=payload)
+    create_response = client.post("/tickets", json=payload)
 
-        assert create_response.status_code == 201
+    assert create_response.status_code == 201
 
-        ticket_id = create_response.json()["id"]
+    ticket_id = create_response.json()["id"]
 
-        # retrieve ticket using api get
-        read_response = client.get(f"/tickets/{ticket_id}")
+    # retrieve ticket using api get
+    read_response = client.get(f"/tickets/{ticket_id}")
 
     assert read_response.status_code == 200
 
@@ -172,25 +144,127 @@ def test_get_ticket(
 
 
 @pytest.mark.integration
-def test_get_ticket_returns_404_for_invalid_id(
-    db_engine: Engine,
-    db_settings: dict[str, str],
-) -> None:
-    settings = Settings(
-        app_title="Test Ticket Desk API",
-        app_version="1.1.1",
-        db_host=db_settings["db_host"],
-        db_port=int(db_settings["db_port"]),
-        db_name=db_settings["db_name"],
-        db_user=db_settings["db_user"],
-        db_password=db_settings["db_password"],
-        _env_file=None,  # pyright: ignore[reportCallIssue]
-    )
-
-    app = create_app(settings)
-
-    with TestClient(app) as client:
-        response = client.get("/tickets/-1")
+def test_get_ticket_returns_404_for_invalid_id(client: TestClient) -> None:
+    response = client.get("/tickets/-1")
 
     assert response.status_code == 404
     assert response.json() == {"detail": "Ticket not found"}
+
+
+@pytest.mark.integration
+def test_approve_ticket(client: TestClient, db_engine: Engine) -> None:
+    created = client.post(
+        "/tickets",
+        json={"title": "Deploy service", "description": "Staging", "actor": "deployer"},
+    )
+    assert created.status_code == 201
+    original = TicketDetail.model_validate(created.json())
+
+    response = client.post(
+        f"/tickets/{original.id}/approve",
+        json={"actor": "reviewer", "comment": "Ready to deploy."},
+    )
+    assert response.status_code == 200
+    approved = TicketDetail.model_validate(response.json())
+    assert approved.id == original.id
+    assert approved.status == TicketStatus.APPROVED
+    assert approved.outcome is None
+    assert approved.title == original.title
+    assert approved.description == original.description
+    assert approved.created_at == original.created_at
+    assert approved.updated_at >= original.updated_at
+    assert len(approved.events) == 2
+    assert approved.events[0] == original.events[0]
+    event = approved.events[1]
+    assert event.ticket_id == original.id
+    assert event.event_type == TicketEventType.APPROVED
+    assert event.actor == "reviewer"
+    assert event.comment == "Ready to deploy."
+    assert event.system_message == "Ticket approved."
+    assert event.outcome is None
+    assert event.created_at.utcoffset() is not None
+
+    with create_session_factory(db_engine)() as session:
+        stored = session.get(Ticket, original.id)
+        assert stored is not None
+        assert TicketDetail.model_validate(stored) == approved
+
+
+@pytest.mark.integration
+def test_approve_missing_ticket_returns_404(client: TestClient) -> None:
+    response = client.post("/tickets/-1/approve", json={"actor": "reviewer"})
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Ticket not found"}
+
+
+@pytest.mark.integration
+def test_approve_already_approved_ticket_returns_409(
+    client: TestClient, db_engine: Engine
+) -> None:
+    created = client.post(
+        "/tickets", json={"title": "Deploy service", "actor": "deployer"}
+    )
+    assert created.status_code == 201
+    ticket_id = created.json()["id"]
+    first = client.post(f"/tickets/{ticket_id}/approve", json={"actor": "reviewer"})
+    assert first.status_code == 200
+    assert first.json()["events"][-1]["comment"] is None
+
+    repeated = client.post(
+        f"/tickets/{ticket_id}/approve",
+        json={"actor": "another-reviewer", "comment": "Repeated request"},
+    )
+    assert repeated.status_code == 409
+    assert repeated.json() == {
+        "detail": "Cannot approve ticket with status 'approved'."
+    }
+    fetched = client.get(f"/tickets/{ticket_id}")
+    assert fetched.status_code == 200
+    assert fetched.json() == first.json()
+    with create_session_factory(db_engine)() as session:
+        stored = session.get(Ticket, ticket_id)
+        assert stored is not None
+        assert TicketDetail.model_validate(stored) == TicketDetail.model_validate(
+            first.json()
+        )
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("status", "outcome"),
+    [
+        (TicketStatus.REJECTED, None),
+        (TicketStatus.CANCELLED, None),
+        (TicketStatus.CLOSED, TicketOutcome.SUCCESS),
+        (TicketStatus.CLOSED, TicketOutcome.FAILURE),
+    ],
+)
+def test_approve_non_open_ticket_returns_409(
+    client: TestClient,
+    db_engine: Engine,
+    status: TicketStatus,
+    outcome: TicketOutcome | None,
+) -> None:
+    created = client.post(
+        "/tickets", json={"title": "Deploy service", "actor": "deployer"}
+    )
+    assert created.status_code == 201
+    ticket_id = created.json()["id"]
+    # Set up states whose action endpoints are not implemented yet.
+    with create_session_factory(db_engine)() as session:
+        ticket = session.get(Ticket, ticket_id)
+        assert ticket is not None
+        ticket.status = status
+        ticket.outcome = outcome
+        session.commit()
+        before = TicketDetail.model_validate(ticket)
+
+    response = client.post(f"/tickets/{ticket_id}/approve", json={"actor": "reviewer"})
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": f"Cannot approve ticket with status '{status.value}'."
+    }
+    with create_session_factory(db_engine)() as session:
+        stored = session.get(Ticket, ticket_id)
+        assert stored is not None
+        assert TicketDetail.model_validate(stored) == before

@@ -3,10 +3,12 @@ import subprocess
 from collections.abc import Iterator
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
 from ticket_desk.config import Settings
 from ticket_desk.database import create_engine
+from ticket_desk.main import create_app
 
 
 @pytest.fixture(scope="session")
@@ -103,3 +105,18 @@ def db_engine(
         yield engine
     finally:
         engine.dispose()
+
+
+@pytest.fixture
+def client(db_engine: Engine, db_settings: dict[str, str]) -> Iterator[TestClient]:
+    """Provide a fresh API client backed by the migrated test database."""
+    settings = Settings(
+        db_host=db_settings["db_host"],
+        db_port=int(db_settings["db_port"]),
+        db_name=db_settings["db_name"],
+        db_user=db_settings["db_user"],
+        db_password=db_settings["db_password"],
+        _env_file=None,  # pyright: ignore[reportCallIssue]
+    )
+    with TestClient(create_app(settings)) as client:
+        yield client
