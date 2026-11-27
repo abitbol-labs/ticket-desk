@@ -58,9 +58,17 @@ def get_ticket(ticket_id: int, request: Request) -> TicketDetail:
 @router.get("", response_model=TicketList)
 def list_tickets(
     request: Request,
-    limit: Annotated[int, Query(ge=1, le=100)] = 20,
-    offset: Annotated[int, Query(ge=0)] = 0,
-    status: TicketStatus | None = None,
+    limit: Annotated[
+        int, Query(ge=1, le=100, description="Maximum number of records to return.")
+    ] = 20,
+    offset: Annotated[
+        int,
+        Query(ge=0, description="Number of records to skip before returning results."),
+    ] = 0,
+    status: Annotated[
+        TicketStatus | None,
+        Query(description="Filter tickets by their current status."),
+    ] = None,
 ) -> TicketList:
     statement = select(Ticket)
     count_statement = select(func.count()).select_from(Ticket)
