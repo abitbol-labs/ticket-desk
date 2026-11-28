@@ -44,6 +44,7 @@ The initial version has no authentication. Every action requires a caller-provid
 
 - [Requirements](docs/requirements.md): behavior, validation, lifecycle, and scope
 - [Design](docs/design.md): architecture, data model, API, persistence, and testing
+- [Docker Desktop Kubernetes walkthrough](infrastructure/kubernetes/README.md): one API replica, PostgreSQL, persistent storage, credentials, migrations, and local access
 
 ## Local setup
 
@@ -125,6 +126,14 @@ docker compose down
 ```
 
 The named `pgdata` volume retains existing records. Automated tests use a separate disposable database on port 5433; manual requests here use the development database on port 5432.
+
+## Run on Docker Desktop Kubernetes (alternative)
+
+The manifests under `infrastructure/kubernetes/` run one API replica and one PostgreSQL instance, with internal Services and a 1 GiB persistent volume claim. Follow the [step-by-step walkthrough](infrastructure/kubernetes/README.md) to create the database Secret, build the local API image, apply the resources, and run Alembic.
+
+Local access uses `kubectl --context docker-desktop port-forward service/ticket-desk-api 8001:8000`; open <http://localhost:8001/docs> while it runs. Substitute port 8001 in the API examples below. This deployment has its own database storage, separate from Compose and the disposable test database. Kubernetes does not read the local `.env` or Compose configuration.
+
+The local workflow was manually verified on November 28, 2026. Persistence across database Pod replacement remains untested. This setup has no readiness/liveness probes or automatic migrations; it remains experimental. See [stop, resume, and removal instructions](infrastructure/kubernetes/README.md#stop-resume-or-remove-the-environment) for pausing workloads, preserving database storage, or deliberately deleting it.
 
 ## Run the API locally (alternative)
 
@@ -347,4 +356,5 @@ On Windows, `scripts\py_validate.cmd` checks lint, formatting, and types, then r
 ## Next implementation steps
 
 1. Strengthen approval concurrency testing to guarantee database overlap, then extend conditional updates to rejection, cancellation, and closure with competing-action tests.
-2. Add failure-injection coverage and remaining model/migration checks.
+2. Add failure-injection coverage proving event insertion failure rolls back the ticket change.
+3. Run final checks and reconcile documentation, then proceed to MCP, a narrow agent workflow, and evaluations. Extra model/migration edge-case coverage remains deferred.

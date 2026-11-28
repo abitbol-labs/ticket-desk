@@ -1,0 +1,28 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ticket-desk-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ticket-desk-api
+  template:
+    metadata:
+      labels:
+        app: ticket-desk-api
+    spec:
+      containers:
+        - name: api
+          image: ticket-desk-api:dev-1
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 8000
+          env:
+            - name: DB_HOST
+              value: postgres
+            - name: DB_PORT
+              value: "5432"
+          envFrom:
+            - secretRef:
+                name: ticket-desk-db

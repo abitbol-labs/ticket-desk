@@ -38,6 +38,16 @@ Current modules are `config.py` for settings, `database.py` for `ModelBase` and 
 
 Settings trim host, user, and database names and reject blank values. Password values are preserved without trimming; they are required to be present but may currently be empty or whitespace-only. Default application creation requires database settings even though the health endpoint does not connect to PostgreSQL.
 
+### Local Kubernetes deployment
+
+An alternative Docker Desktop deployment is implemented under `infrastructure/kubernetes/`; see its [walkthrough](../infrastructure/kubernetes/README.md) for setup commands and verification. It uses separate API and PostgreSQL Deployments, each with one desired replica, and ClusterIP Services. The API connects to `postgres:5432`; local access uses port-forward from localhost:8001 to the API Service on port 8000.
+
+The API imports `DB_USER`, `DB_PASSWORD`, and `DB_NAME` from the separately created `ticket-desk-db` Secret. PostgreSQL maps those same keys to its `POSTGRES_*` initialization variables. The API image is built locally as `ticket-desk-api:dev-1` and uses `imagePullPolicy: Never`; availability in the node's image store is required.
+
+PostgreSQL mounts the `postgres-data` PVC at `/var/lib/postgresql`. The claim requests 1 GiB with ReadWriteOnce and uses the cluster's default StorageClass. The verified Docker Desktop class was `hostpath`, with reclaim policy Delete. PostgreSQL uses Recreate for Deployment updates; the API retains the default rolling update strategy, which can temporarily exceed one Pod during a rollout. This is a local single-instance database setup, without replication or backups.
+
+Migrations run explicitly through `kubectl exec` in the API container. Neither Deployment has readiness or liveness probes, and API startup and `/health` do not check the database. The user confirmed migration execution and the create/approve/close/retrieve workflow on November 28, 2026. Persistence across PostgreSQL Pod replacement remains to be verified. The Kubernetes database is separate from Compose and automated-test storage.
+
 ## Data model
 
 ### `tickets`
