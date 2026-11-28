@@ -2,12 +2,18 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from ticket_desk.tickets.models import TicketEventType, TicketOutcome, TicketStatus
+from ticket_desk.tickets.models import (
+    TicketEnvironment,
+    TicketEventType,
+    TicketOutcome,
+    TicketStatus,
+)
 
 
 class TicketCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=2000)
+    environment: TicketEnvironment
     actor: str = Field(min_length=1, max_length=100)
     comment: str | None = Field(default=None, max_length=1000)
 
@@ -32,6 +38,7 @@ class TicketRead(BaseModel):
     id: int
     title: str
     description: str | None
+    environment: TicketEnvironment
     status: TicketStatus
     outcome: TicketOutcome | None
     created_at: datetime

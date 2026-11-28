@@ -6,7 +6,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, delete
 from sqlalchemy.orm import Session
 
-from ticket_desk.tickets.models import Ticket, TicketEvent, TicketOutcome, TicketStatus
+from ticket_desk.tickets.models import (
+    Ticket,
+    TicketEnvironment,
+    TicketEvent,
+    TicketOutcome,
+    TicketStatus,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -38,6 +44,7 @@ def listed_tickets(db_engine: Engine) -> list[tuple[int, TicketStatus]]:
             status = list(TicketStatus)[index % 5]
             ticket = Ticket(
                 title=f"Ticket {index}",
+                environment=TicketEnvironment.LOCAL,
                 status=status,
                 outcome=TicketOutcome.SUCCESS
                 if status == TicketStatus.CLOSED
@@ -111,7 +118,10 @@ def test_list_status_filter_and_total(
 
 
 def test_list_no_matching_status(client: TestClient) -> None:
-    created = client.post("/tickets", json={"title": "Open ticket", "actor": "tester"})
+    created = client.post(
+        "/tickets",
+        json={"title": "Open ticket", "environment": "local", "actor": "tester"},
+    )
     assert created.status_code == 201
     response = client.get("/tickets", params={"status": "closed"})
     assert response.status_code == 200
@@ -119,7 +129,10 @@ def test_list_no_matching_status(client: TestClient) -> None:
 
 
 def test_list_omits_history(client: TestClient) -> None:
-    created = client.post("/tickets", json={"title": "Has history", "actor": "tester"})
+    created = client.post(
+        "/tickets",
+        json={"title": "Has history", "environment": "local", "actor": "tester"},
+    )
     assert created.status_code == 201
     detail = created.json()
     assert len(detail.pop("events")) == 1
@@ -146,3 +159,36 @@ def test_list_rejects_invalid_parameters(
     response = client.get("/tickets", params={field: value})
     assert response.status_code == 422
     assert response.json()["detail"][0]["loc"] == ["query", field]
+
+
+@pytest.mark.integration
+def test_list_filter_by_environment(client: TestClient) -> None:
+    # create 2 tickets, different environments.
+    staging_response = client.post(
+        "/tickets",
+        json={"title": "Deploy service", "environment": "staging", "actor": "deployer"},
+    )
+
+    assert staging_response.status_code == 201
+
+    production_response = client.post(
+        "/tickets",
+        json={
+            "title": "Deploy service",
+            "environment": "production",
+            "actor": "deployer",
+        },
+    )
+
+    assert production_response.status_code == 201
+
+    response = client.get("/tickets?environment=production")
+
+    assert response.status_code == 200
+    assert response.json()["total"] == 1
+    assert len(response.json()["items"]) == 1
+
+    ticket = response.json()["items"][0]
+
+    assert ticket["environment"] == "production"
+    assert ticket["id"] == production_response.json()["id"]

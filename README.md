@@ -8,7 +8,7 @@ For example, an infrastructure deployer can create a ticket, poll until a separa
 
 The FastAPI application exposes a tested `/health` endpoint. Settings loading and validation are implemented and tested. Docker Compose runs the API and PostgreSQL for local development, and SQLAlchemy models define tickets and their events, including relationships and constraints.
 
-Ticket creation and retrieval with history are implemented and tested against PostgreSQL. The project includes request/response schemas, engine/session factories, application lifespan cleanup, the initial Alembic migration, and ticket/event persistence and outcome-constraint tests. Approval, rejection, cancellation, and closure are implemented with history and transition checks. Listing with status filtering and pagination is implemented. Approval uses a conditional update; concurrency protection for the other transitions remains outstanding. Database tables are created through migrations, not application startup.
+Ticket creation and retrieval with history are implemented and tested against PostgreSQL. The project includes request/response schemas, engine/session factories, application lifespan cleanup, the initial Alembic migration, and ticket/event persistence and outcome-constraint tests. Approval, rejection, cancellation, and closure are implemented with history and transition checks. Tickets require an environment (`local`, `development`, `staging`, or `production`). Listing supports status/environment filtering and pagination. Approval uses a conditional update; concurrency protection for the other transitions remains outstanding. Database tables are created through migrations, not application startup.
 
 Its scope is deliberately small: provide a standalone integration target for ticket creation, approval, and completion tracking.
 
@@ -16,7 +16,7 @@ Its scope is deliberately small: provide a standalone integration target for tic
 
 - Create tickets with immutable titles and descriptions.
 - Retrieve individual tickets with their full history.
-- List tickets with pagination and an optional status filter.
+- Assign a required environment at creation and list tickets with pagination and optional status/environment filters.
 - Approve, reject, or cancel open tickets.
 - Close approved tickets with a success or failure outcome.
 - Record every successful action with an actor, timestamp, system message, and optional client comment.
@@ -178,10 +178,10 @@ Start either the Compose stack or the local API with PostgreSQL, and apply migra
 ```sh
 curl -i -X POST http://127.0.0.1:8000/tickets \
   -H 'Content-Type: application/json' \
-  -d '{"title":"Deploy staging database","description":"Create a database for testing.","actor":"infra-deployer","comment":"Requested for integration testing."}'
+  -d '{"title":"Deploy staging database","description":"Create a database for testing.","environment":"staging","actor":"infra-deployer","comment":"Requested for integration testing."}'
 ```
 
-Expect `201 Created` and a ticket with an ID, `status: "open"`, `outcome: null`, timestamps, and an `events` array containing its creation event. The event records the actor, optional comment, and system message `Ticket created.`. Each POST creates another ticket.
+Expect `201 Created` and a ticket with an ID, `environment: "staging"`, `status: "open"`, `outcome: null`, timestamps, and an `events` array containing its creation event. The event records the actor, optional comment, and system message `Ticket created.`. Each POST creates another ticket.
 
 Retrieve it using the returned ID (replace `1`):
 
@@ -191,15 +191,17 @@ curl -i http://127.0.0.1:8000/tickets/1
 
 Expect `200 OK` with ticket details and history, or `404` with `{"detail":"Ticket not found"}` for a missing integer ID. These paths have no API version prefix. Listing is available at `GET /tickets`.
 
+Creation also requires `environment`: exactly `local`, `development`, `staging`, or `production`. There is no default; missing, null, or unknown values return `422`. Environment appears in creation, detail, action, and list-item responses and cannot be edited through the API.
+
 Creation requires a title and actor, trimmed before their 200- and 100-character limits are checked. Empty or whitespace-only values are rejected. Description is optional with a 2,000-character limit. Comment is optional with a 1,000-character limit; blank comments become null and nonblank text is preserved. Invalid request data uses FastAPI's standard `422` response.
 
 ## List tickets
 
 ```sh
-curl 'http://127.0.0.1:8000/tickets?status=open&limit=10&offset=0'
+curl 'http://127.0.0.1:8000/tickets?status=open&environment=staging&limit=10&offset=0'
 ```
 
-The response contains `items` (tickets without history), `total` (all matching tickets before pagination), `limit`, and `offset`. Omit status to include every status. Limit defaults to 20 and accepts 1-100; offset defaults to 0 and must be nonnegative. Tickets are newest first, with descending ID breaking timestamp ties. Empty databases, unmatched filters, and offsets past the last result return an empty `items` array with the appropriate total.
+The response contains `items` (tickets without history), `total` (all matching tickets before pagination), `limit`, and `offset`. Both `status` and `environment` are optional. Omit either to include all values of that field; supplying both selects tickets matching both. The item and total-count queries apply the same filters. Limit defaults to 20 and accepts 1-100; offset defaults to 0 and must be nonnegative. Tickets are newest first, with descending ID breaking timestamp ties. Empty databases, unmatched filters, and offsets past the last result return an empty `items` array with the appropriate total.
 
 Invalid parameters return `422`. Item and count queries are separate; concurrent changes can affect their consistency, and offset pagination is not a snapshot across requests.
 
@@ -287,7 +289,9 @@ uv run alembic upgrade head
 uv run alembic current
 ```
 
-The initial revision is `ed7e02d1108c`. It creates `tickets`, `ticket_events`, their enum types, outcome constraints, foreign key, and event ticket-ID index. After applying it, `current` should report that revision as `(head)` until newer migrations are added.
+The initial revision is `ed7e02d1108c`. It creates `tickets`, `ticket_events`, their enum types, outcome constraints, foreign key, and event ticket-ID index. Revision `f72c8e90d1ac` then adds the required `environment` column and its `ticket_environment` enum. After applying both, `current` should report `f72c8e90d1ac (head)`.
+
+The environment migration explicitly creates the enum, adds a nullable column, backfills existing tickets to `local`, then enforces `NOT NULL`. This one-time backfill is not a default for future inserts. Its downgrade drops the column before dropping the enum, discarding environment values; downgrade execution remains untested. Rebuild existing application images to include the new model, migration, and request contract. Older callers must supply `environment`, and an older application that omits it cannot create tickets after this migration.
 
 After changing model definitions, generate a new migration:
 
@@ -300,6 +304,8 @@ Generation writes a script in `migrations/versions/`; it does not apply the sche
 The initial downgrade removes the tables before dropping their enum types. It deletes ticket data. Rollback execution has not yet been covered by an automated test. Offline SQL generation (`--sql`) is not configured yet: the generated offline function still reads the placeholder URL in `alembic.ini`. Online commands above use application settings instead.
 
 ## Tests and code checks
+
+Verified November 28, 2026: 178 tests passed against the disposable test database; Ruff lint/format and mypy passed. This is a snapshot of the environment-feature review, not a guarantee for later changes.
 
 Run the full test suite with Docker running and host port 5433 available:
 
@@ -337,7 +343,9 @@ The session-scoped `db_engine` fixture applies migrations once in a blocking sub
 - `tests/test_ticket_event_model.py` verifies creation-event persistence and both relationship directions, the event/outcome constraint, and both valid closing outcomes.
 - `tests/test_ticket_api.py` uses `TestClient` and the real test database to verify POST response and independent persistence, timezone-aware creation timestamps, GET with history, and missing-ticket `404`. The GET test creates its own ticket. It also covers all four lifecycle actions, both closing outcomes, unchanged data/history on conflicts, and invalid close/reject/cancel requests. These are in-process API integration tests, not deployed-container HTTP tests.
 
-`tests/test_ticket_list.py` covers defaults, all status filters, total counts, page boundaries, empty results, timestamp/ID ordering, omitted history, and invalid query parameters. Its local cleanup fixture deletes events before tickets in the disposable test database only.
+`tests/test_ticket_list.py` covers defaults, all status filters, total counts, page boundaries, empty results, timestamp/ID ordering, omitted history, and invalid query parameters. Its environment-filter test creates staging and production tickets and checks the exact production ID, one item, and `total == 1`. Its local cleanup fixture deletes events before tickets in the disposable test database only; it does not apply to tests in other modules.
+
+Environment persistence and preservation across lifecycle actions are asserted in existing tests. Dedicated missing/null/invalid environment tests, all-value filter parametrization, combined status/environment filters, filtered pagination, and populated-database backfill regression coverage remain to be added.
 
 Explicit event timestamp-tie ordering, nonexistent-ticket foreign-key rejection, downgrade/re-upgrade, injected transaction failures, and deterministically overlapping concurrent transitions still need dedicated tests. The approval test starts two requests using ThreadPoolExecutor and Barrier, checks one 200 and one 409, and verifies exactly one persisted approval event. The barrier aligns request starts but does not guarantee database overlap, so it is not yet a reliable regression test for the original race. Listing tests clear events and tickets before and after each test in the disposable database; other tests continue to use their own record IDs. Tests run serially. CI runs the full suite, including provisioning the test database.
 

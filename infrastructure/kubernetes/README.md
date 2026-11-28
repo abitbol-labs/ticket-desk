@@ -157,13 +157,13 @@ kubectl --context docker-desktop exec deployment/ticket-desk-api -- alembic upgr
 kubectl --context docker-desktop exec deployment/ticket-desk-api -- alembic current
 ```
 
-Alembic runs inside the API container using its database settings. Expect `ed7e02d1108c (head)` for the current initial migration. Migrations are explicit; there is no migration Job or automatic startup migration.
+Alembic runs inside the API container using its database settings. Expect `f72c8e90d1ac (head)` with an image built from the current checkout. This includes the environment migration, which backfills older tickets to `local` and requires explicit environments for new tickets. An older `dev-1` image may contain only the initial migration; rebuild it from current source before a fresh deployment. For an existing deployment, use a new image tag in the manifest and roll it out so the Pod runs the updated image. Migrations are explicit; there is no migration Job or automatic startup migration.
 
 ## 10. Verify the workflow
 
 Use Swagger UI at <http://localhost:8001/docs>:
 
-1. Create a ticket with a title and actor; retain the returned ID.
+1. Create a ticket with a title, actor, and environment (for example, `staging`); retain the returned ID.
 2. Approve that ticket with an actor.
 3. Close it with an actor and outcome `success`.
 4. Retrieve it and check status `closed`, outcome `success`, and history containing `created`, `approved`, and `closed`.
@@ -240,7 +240,7 @@ These shutdown/removal procedures are documented instructions; they have not bee
 
 ## Verification status and next check
 
-On November 28, 2026, cluster checks confirmed the Secret existed, the PVC was bound, both Deployments had one running Pod, PostgreSQL accepted connections, and its Service selected the Pod. The user confirmed local API access, migration execution, and the create/approve/close/retrieve workflow. This manual verification is separate from the automated test suite.
+On November 28, 2026, cluster checks confirmed the Secret existed, the PVC was bound, both Deployments had one running Pod, PostgreSQL accepted connections, and its Service selected the Pod. The user confirmed local API access, migration execution, and the create/approve/close/retrieve workflow. This manual verification predates the environment field and is separate from the automated test suite. The environment changes have not been reverified on Kubernetes.
 
 Persistence across PostgreSQL Pod replacement has not yet been tested. The next proposed check is to retain a ticket ID, deliberately replace the database Pod, wait for PostgreSQL to return, and retrieve the same ticket. That check has not been performed as part of this documentation update.
 

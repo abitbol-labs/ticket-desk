@@ -4,7 +4,12 @@ from sqlalchemy import Engine, inspect
 from sqlalchemy.exc import IntegrityError
 
 from ticket_desk.database import create_session_factory
-from ticket_desk.tickets.models import Ticket, TicketOutcome, TicketStatus
+from ticket_desk.tickets.models import (
+    Ticket,
+    TicketEnvironment,
+    TicketOutcome,
+    TicketStatus,
+)
 
 
 @pytest.mark.integration
@@ -25,6 +30,7 @@ def test_ticket_persists_with_defaults(
         ticket = Ticket(
             title="Test ticket title",
             description="Test ticket description",
+            environment=TicketEnvironment.LOCAL,
         )
         session.add(ticket)
         session.commit()
@@ -38,6 +44,7 @@ def test_ticket_persists_with_defaults(
         assert saved_ticket is not None
         assert saved_ticket.title == "Test ticket title"
         assert saved_ticket.description == "Test ticket description"
+        assert saved_ticket.environment == TicketEnvironment.LOCAL
         assert saved_ticket.status == "open"
         assert saved_ticket.outcome is None
         assert saved_ticket.created_at is not None
@@ -51,6 +58,7 @@ def test_closed_ticket_requires_outcome(db_engine: Engine) -> None:
     with session_factory() as session:
         ticket = Ticket(
             title="Invalid closed ticket",
+            environment=TicketEnvironment.PRODUCTION,
             status=TicketStatus.CLOSED,
         )
         session.add(ticket)
@@ -73,6 +81,7 @@ def test_open_ticket_rejects_non_null_outcome(db_engine: Engine) -> None:
     with session_factory() as session:
         ticket = Ticket(
             title="Invalid opened ticket",
+            environment=TicketEnvironment.LOCAL,
             status=TicketStatus.OPEN,
             outcome=TicketOutcome.SUCCESS,
         )
@@ -101,6 +110,7 @@ def test_closed_ticket_persists_with_valid_outcome(
     with session_factory() as session:
         ticket = Ticket(
             title="Valid closed ticket",
+            environment=TicketEnvironment.STAGING,
             status=TicketStatus.CLOSED,
             outcome=valid_outcome,
         )

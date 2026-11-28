@@ -29,6 +29,13 @@ class TicketEventType(StrEnum):
     CLOSED = "closed"
 
 
+class TicketEnvironment(StrEnum):
+    LOCAL = "local"
+    DEVELOPMENT = "development"
+    STAGING = "staging"
+    PRODUCTION = "production"
+
+
 class Ticket(ModelBase):
     __tablename__ = "tickets"
 
@@ -43,6 +50,14 @@ class Ticket(ModelBase):
     id: Mapped[int] = mapped_column(primary_key=True)
     title: Mapped[str] = mapped_column(String(200))
     description: Mapped[str | None] = mapped_column(String(2000))
+
+    environment: Mapped[TicketEnvironment] = mapped_column(
+        SAEnum(
+            TicketEnvironment,
+            name="ticket_environment",
+            values_callable=lambda enum: [member.value for member in enum],
+        )
+    )
 
     outcome: Mapped[TicketOutcome | None] = mapped_column(
         SAEnum(

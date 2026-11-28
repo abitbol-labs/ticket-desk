@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from ticket_desk.database import create_session_factory
 from ticket_desk.tickets.models import (
     Ticket,
+    TicketEnvironment,
     TicketEvent,
     TicketEventType,
     TicketOutcome,
@@ -24,6 +25,7 @@ def test_ticket_persists_with_creation_event(
         ticket = Ticket(
             title="Test ticket",
             description="Test ticket description",
+            environment=TicketEnvironment.LOCAL,
         )
 
         # create a ticket event
@@ -49,6 +51,7 @@ def test_ticket_persists_with_creation_event(
         assert saved_ticket is not None
         assert saved_ticket.title == "Test ticket"
         assert saved_ticket.description == "Test ticket description"
+        assert saved_ticket.environment == TicketEnvironment.LOCAL
         assert saved_ticket.outcome is None
         assert saved_ticket.created_at is not None
         assert saved_ticket.updated_at is not None
@@ -73,6 +76,7 @@ def test_closed_event_requires_outcome(db_engine: Engine) -> None:
     with session_factory() as session:
         ticket = Ticket(
             title="Valid closed ticket",
+            environment=TicketEnvironment.DEVELOPMENT,
             status=TicketStatus.CLOSED,
             outcome=TicketOutcome.SUCCESS,
         )
@@ -105,6 +109,7 @@ def test_non_closed_event_rejects_outcome(db_engine: Engine) -> None:
     with session_factory() as session:
         ticket = Ticket(
             title="Valid open ticket",
+            environment=TicketEnvironment.STAGING,
             status=TicketStatus.OPEN,
         )
 
@@ -140,6 +145,7 @@ def test_closed_event_persists_with_valid_outcome(
     with session_factory() as session:
         ticket = Ticket(
             title="Completed ticket",
+            environment=TicketEnvironment.PRODUCTION,
             status=TicketStatus.CLOSED,
             outcome=outcome,
         )

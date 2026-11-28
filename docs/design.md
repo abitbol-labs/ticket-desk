@@ -22,7 +22,7 @@ Use synchronous FastAPI handlers for database operations and synchronous SQLAlch
 
 The `app` service builds from the Dockerfile and runs Uvicorn on container port 8000, published at `127.0.0.1:8000`. It connects to `db:5432` using explicit Compose environment variables and waits for the database health check. Local Uvicorn remains an alternative. Docker Compose runs PostgreSQL 18 as the `db` service, exposing port 5432 on `127.0.0.1`. A named `pgdata` volume is mounted at `/var/lib/postgresql` to preserve development data. The selected Python driver is Psycopg 3, installed with the `psycopg[binary]` extra.
 
-Configuration, models, engine/session factories, application lifespan, the initial migration, creation/retrieval endpoints, schemas, and PostgreSQL model/API integration tests are implemented. All lifecycle endpoints are implemented for sequential requests. Listing with status filtering and pagination is implemented. Approval uses a conditional update; concurrency protection for the other transitions remains outstanding. See the [README](../README.md) for running and testing instructions.
+Configuration, models, engine/session factories, application lifespan, the initial migration, creation/retrieval endpoints, schemas, and PostgreSQL model/API integration tests are implemented. All lifecycle endpoints are implemented for sequential requests. Listing with status/environment filtering and pagination is implemented. Approval uses a conditional update; concurrency protection for the other transitions remains outstanding. See the [README](../README.md) for running and testing instructions.
 
 The Dockerfile uses Python 3.14 slim, installs uv through pip, copies source, and installs locked dependencies without the dev group. The app runs from `/app/.venv` with no source bind mount or reload. `.dockerignore` excludes `.env`, `.venv`, `.git`, `.tmp`, and caches. Migrations run explicitly through `docker compose exec app alembic upgrade head`. The app currently has no container health check; `/health` is an API-only check.
 
@@ -57,6 +57,7 @@ Migrations run explicitly through `kubectl exec` in the API container. Neither D
 | `id` | Integer primary key | System-generated |
 | `title` | String, up to 200 characters | Required; trimmed |
 | `description` | Nullable string, up to 2,000 characters | Immutable after creation |
+| `environment` | Enum | Required; `local`, `development`, `staging`, `production`; no default; immutable through the API |
 | `created_at` | Timestamp | System-generated |
 | `updated_at` | Timestamp | Maintained for successful changes |
 | `status` | Enum | `open`, `approved`, `rejected`, `cancelled`, `closed` |
@@ -82,12 +83,14 @@ History is designed as append-only: successful actions add entries rather than r
 ### Implemented mapping decisions
 
 - Both models use SQLAlchemy typed declarative mappings and generated integer primary keys.
-- Native PostgreSQL enum types are named `ticket_status`, `ticket_event_type`, and `ticket_outcome`. Both outcome columns use the same database type name. Explicit value mapping stores lowercase enum values.
+- Native PostgreSQL enum types are named `ticket_status`, `ticket_event_type`, `ticket_outcome`, and `ticket_environment`. Both outcome columns use the same database type name. Explicit value mapping stores lowercase enum values.
 - `ck_tickets_status_outcome` requires an outcome exactly when a ticket is closed. `ck_tickets_event_type_outcome` applies the same rule to closed events.
 - `Ticket.events` and `TicketEvent.ticket` form a bidirectional one-to-many relationship. Loading `Ticket.events` orders results by `created_at`, then `id`, ascending. Explicit event queries must specify ordering themselves.
 - Timestamps use `DateTime(timezone=True)` and a server default of `now()`. Ticket `updated_at` also uses SQLAlchemy `onupdate=func.now()`; this is not a PostgreSQL update trigger. Events have no `updated_at` column.
 
 Initial revision `ed7e02d1108c` creates these tables and constraints. Upgrade and representative invalid-outcome rejection cases pass against PostgreSQL. The shared `ticket_outcome` type is created once. Downgrade drops both tables before removing all three enum types; downgrade execution is not yet tested. Input normalization is implemented in the request schema. Immutable fields are protected by the lack of an edit endpoint, not database constraints. Approval checks the source status within its UPDATE statement. Other lifecycle handlers still check status after reading the row, leaving cross-action races unresolved.
+
+Revision `f72c8e90d1ac` follows the initial revision and is the current head. It explicitly creates `ticket_environment`, adds `tickets.environment` as nullable, backfills existing records to `local`, and enforces NOT NULL without a server default. Downgrade removes the column before the enum. Upgrade was confirmed against the Compose database and fresh integration databases; populated-row backfill assertions and downgrade/re-upgrade still lack dedicated tests.
 
 Alembic's `migrations/env.py` imports the models to populate `ModelBase.metadata`. Online migrations load `Settings`, create an engine, run migrations through a connection, and dispose of the engine in `finally`. The offline function remains the generated template using the placeholder INI URL; offline SQL generation is not currently supported by this configuration.
 
@@ -107,8 +110,8 @@ Store the system message and client comment separately. A display can join them 
 
 | Method | Path | Request data | Successful response |
 | --- | --- | --- | --- |
-| `POST` | `/tickets` | `title`, optional `description`, `actor`, optional `comment` | Implemented: `201`, `TicketDetail` with creation event |
-| `GET` | `/tickets` | Query: optional `status`, `limit`, `offset` | Implemented: `200`, paginated tickets without history |
+| `POST` | `/tickets` | `title`, `environment`, optional `description`, `actor`, optional `comment` | Implemented: `201`, `TicketDetail` with creation event |
+| `GET` | `/tickets` | Query: optional `status`, `environment`, `limit`, `offset` | Implemented: `200`, paginated tickets without history |
 | `GET` | `/tickets/{id}` | Ticket ID | Implemented: `200`, `TicketDetail`; `404` if missing |
 | `POST` | `/tickets/{id}/approve` | `actor`, optional `comment` | Implemented: `200`, updated ticket with full history |
 | `POST` | `/tickets/{id}/reject` | `actor`, optional `comment` | Implemented: `200`, updated ticket with full history |
@@ -119,6 +122,8 @@ There is no general-purpose update endpoint. Clients perform explicit actions ra
 
 All listed endpoints are implemented, along with `/health`. There is no API version prefix. Versioned router registration was discussed but deferred.
 
+`TicketCreate` requires `TicketEnvironment` with no default, and the creation handler passes it to `Ticket`. `TicketRead` exposes it, so detail and list responses include it; events do not duplicate it.
+
 `TicketCreate` trims title/actor before length validation, rejects blank required strings, converts blank comments to null, and preserves nonblank comments and descriptions. Optional omitted description/comment fields default to null. Unknown input fields are ignored by the current Pydantic default, not rejected. `TicketRead` contains ticket fields without history; `TicketEventRead` represents an event; `TicketDetail` extends `TicketRead` with `events`. Response schemas use `from_attributes=True`.
 
 GET accepts an integer ID, including negative integers; a missing record returns `{"detail":"Ticket not found"}` with `404`. Standard FastAPI validation returns `422` for invalid request/path data. API tests cover invalid closure outcomes and invalid rejection/cancellation actor/comment inputs, asserting no stored changes. All action schemas have normalization and boundary tests.
@@ -127,7 +132,7 @@ GET accepts an integer ID, including negative integers; a missing record returns
 
 ### Pagination
 
-`GET /tickets?status=open&limit=20&offset=0` requests up to 20 open tickets, newest first. The response envelope is:
+`GET /tickets?status=open&environment=staging&limit=20&offset=0` requests up to 20 open staging tickets, newest first. The response envelope is:
 
 ```json
 {
@@ -138,9 +143,9 @@ GET accepts an integer ID, including negative integers; a missing record returns
 }
 ```
 
-`items` contains ticket objects without history. `total` is the number matching the filter before pagination. Without a status filter, all statuses are eligible. The default limit is 20 and the maximum is 100.
+`items` contains ticket objects without history. `total` is the number matching the filter before pagination. Without a status filter, all statuses are eligible; without an environment filter, all environments are eligible. Separate conditions combine the supplied filters with AND. The default limit is 20 and the maximum is 100.
 
-Implemented validation defaults offset to zero, rejects negative offsets, and requires limits from 1 through 100. Invalid parameters, including unknown statuses, return `422`. Results use `created_at DESC, id DESC` for deterministic ties. The item query uses SQL LIMIT/OFFSET; a separate COUNT query applies the same optional status filter without pagination. Offset pagination is not a fixed snapshot: new tickets or status changes can shift results between requests.
+Implemented validation defaults offset to zero, rejects negative offsets, and requires limits from 1 through 100. Invalid parameters, including unknown statuses or environments, return `422`. Results use `created_at DESC, id DESC` for deterministic ties. The item query uses SQL LIMIT/OFFSET; a separate COUNT query applies the same optional status and environment filters without pagination. Offset pagination is not a fixed snapshot: new tickets or status changes can shift results between requests.
 
 ### Conflicts
 
@@ -184,6 +189,8 @@ The current persistence/API test lifecycle is:
 5. Remove the test container and its temporary data afterward.
 
 The session-scoped `db_engine` fixture depends on `docker_compose` and `db_settings`. It runs migrations using explicit test environment variables, `check=True`, and a 60-second timeout, then creates an engine with dotenv loading disabled. Fixture teardown disposes of that engine before Docker teardown. The function-scoped `client` fixture creates a fresh app/TestClient with explicit test settings and lifespan cleanup. API apps create their own engines against the same test database. The local `approved_ticket` fixture prepares create/approve state for closure tests. Listing tests clear events and tickets before and after each test in the disposable database; other tests continue to use their own record IDs. Tests run serially. Fixed project name and port assume serial runs; parallel runs require isolation.
+
+Environment coverage currently includes persisted/returned values, preservation during lifecycle actions, and a production-only listing test asserting the returned ID and filtered total. Combined filters, environment-specific pagination, all four filter values, and dedicated invalid/missing environment cases remain untested. Listing cleanup is module-scoped in applicability: a test in another module does not get that autouse fixture.
 
 Remaining dedicated integration coverage includes:
 

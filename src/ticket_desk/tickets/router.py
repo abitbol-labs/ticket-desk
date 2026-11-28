@@ -5,6 +5,7 @@ from sqlalchemy import func, select, update
 
 from ticket_desk.tickets.models import (
     Ticket,
+    TicketEnvironment,
     TicketEvent,
     TicketEventType,
     TicketStatus,
@@ -28,6 +29,7 @@ def create_ticket(payload: TicketCreate, request: Request) -> TicketDetail:
         ticket = Ticket(
             title=payload.title,
             description=payload.description,
+            environment=payload.environment,
         )
         ticket.events.append(
             TicketEvent(
@@ -69,6 +71,10 @@ def list_tickets(
         TicketStatus | None,
         Query(description="Filter tickets by their current status."),
     ] = None,
+    environment: Annotated[
+        TicketEnvironment | None,
+        Query(description="Filter tickets by environment."),
+    ] = None,
 ) -> TicketList:
     statement = select(Ticket)
     count_statement = select(func.count()).select_from(Ticket)
@@ -76,6 +82,10 @@ def list_tickets(
     if status is not None:
         statement = statement.where(Ticket.status == status)
         count_statement = count_statement.where(Ticket.status == status)
+
+    if environment is not None:
+        statement = statement.where(Ticket.environment == environment)
+        count_statement = count_statement.where(Ticket.environment == environment)
 
     statement = (
         statement.order_by(Ticket.created_at.desc(), Ticket.id.desc())

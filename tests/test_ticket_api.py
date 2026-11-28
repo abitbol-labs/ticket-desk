@@ -25,10 +25,12 @@ def test_ticket_creation(
     test_description = "Test onboarding a new AWS service."
     test_actor = "test-actor"
     test_comment = "AWS Lambda Service"
+    test_environment = "local"
 
     payload = {
         "title": test_title,
         "description": test_description,
+        "environment": test_environment,
         "actor": test_actor,
         "comment": test_comment,
     }
@@ -45,6 +47,7 @@ def test_ticket_creation(
     assert response_ticket.updated_at is not None
     assert response_ticket.title == test_title
     assert response_ticket.description == test_description
+    assert response_ticket.environment == test_environment
     assert response_ticket.status == TicketStatus.OPEN.value
     assert response_ticket.outcome is None
     assert len(response_ticket.events) == 1
@@ -79,6 +82,7 @@ def test_ticket_creation(
         assert stored_ticket is not None
         assert stored_ticket.title == test_title
         assert stored_ticket.description == test_description
+        assert stored_ticket.environment == test_environment
         assert stored_ticket.outcome is None
         assert stored_ticket.created_at == response_ticket.created_at
         assert stored_ticket.updated_at == response_ticket.updated_at
@@ -102,12 +106,14 @@ def test_get_ticket(client: TestClient) -> None:
     # create a ticket using api post
     test_title = "Test onboarding service"
     test_description = "Test onboarding a new AWS service."
+    test_environment = "local"
     test_actor = "test-actor"
     test_comment = "AWS Lambda Service"
 
     payload = {
         "title": test_title,
         "description": test_description,
+        "environment": test_environment,
         "actor": test_actor,
         "comment": test_comment,
     }
@@ -130,6 +136,7 @@ def test_get_ticket(client: TestClient) -> None:
     assert response_ticket.updated_at is not None
     assert response_ticket.title == test_title
     assert response_ticket.description == test_description
+    assert response_ticket.environment == test_environment
     assert response_ticket.status == TicketStatus.OPEN.value
     assert response_ticket.outcome is None
     assert len(response_ticket.events) == 1
@@ -157,7 +164,12 @@ def test_get_ticket_returns_404_for_invalid_id(client: TestClient) -> None:
 def test_approve_ticket(client: TestClient, db_engine: Engine) -> None:
     created = client.post(
         "/tickets",
-        json={"title": "Deploy service", "description": "Staging", "actor": "deployer"},
+        json={
+            "title": "Deploy service",
+            "description": "Staging",
+            "environment": "local",
+            "actor": "deployer",
+        },
     )
     assert created.status_code == 201
     original = TicketDetail.model_validate(created.json())
@@ -173,6 +185,7 @@ def test_approve_ticket(client: TestClient, db_engine: Engine) -> None:
     assert approved.outcome is None
     assert approved.title == original.title
     assert approved.description == original.description
+    assert approved.environment == original.environment
     assert approved.created_at == original.created_at
     assert approved.updated_at >= original.updated_at
     assert len(approved.events) == 2
@@ -204,7 +217,12 @@ def test_approve_already_approved_ticket_returns_409(
     client: TestClient, db_engine: Engine
 ) -> None:
     created = client.post(
-        "/tickets", json={"title": "Deploy service", "actor": "deployer"}
+        "/tickets",
+        json={
+            "title": "Deploy service",
+            "actor": "deployer",
+            "environment": "development",
+        },
     )
     assert created.status_code == 201
     ticket_id = created.json()["id"]
@@ -248,7 +266,12 @@ def test_approve_non_open_ticket_returns_409(
     outcome: TicketOutcome | None,
 ) -> None:
     created = client.post(
-        "/tickets", json={"title": "Deploy service", "actor": "deployer"}
+        "/tickets",
+        json={
+            "title": "Deploy service",
+            "actor": "deployer",
+            "environment": "production",
+        },
     )
     assert created.status_code == 201
     ticket_id = created.json()["id"]
@@ -276,7 +299,12 @@ def test_approve_non_open_ticket_returns_409(
 def approved_ticket(client: TestClient) -> TicketDetail:
     created = client.post(
         "/tickets",
-        json={"title": "Deploy service", "description": "Staging", "actor": "deployer"},
+        json={
+            "title": "Deploy service",
+            "description": "Staging",
+            "actor": "deployer",
+            "environment": "staging",
+        },
     )
     assert created.status_code == 201
     ticket_id = created.json()["id"]
@@ -308,6 +336,7 @@ def test_close_ticket(
     assert closed.outcome == outcome
     assert closed.title == approved_ticket.title
     assert closed.description == approved_ticket.description
+    assert closed.environment == approved_ticket.environment
     assert closed.created_at == approved_ticket.created_at
     assert closed.updated_at >= approved_ticket.updated_at
     assert len(closed.events) == 3
@@ -376,7 +405,12 @@ def test_close_non_approved_ticket_returns_409(
     status: TicketStatus,
 ) -> None:
     created = client.post(
-        "/tickets", json={"title": "Deploy service", "actor": "deployer"}
+        "/tickets",
+        json={
+            "title": "Deploy service",
+            "actor": "deployer",
+            "environment": "staging",
+        },
     )
     assert created.status_code == 201
     ticket_id = created.json()["id"]
@@ -437,7 +471,12 @@ def test_reject_or_cancel_ticket(
 ) -> None:
     created = client.post(
         "/tickets",
-        json={"title": "Deploy service", "description": "Staging", "actor": "deployer"},
+        json={
+            "title": "Deploy service",
+            "description": "Staging",
+            "actor": "deployer",
+            "environment": "production",
+        },
     )
     assert created.status_code == 201
     original = TicketDetail.model_validate(created.json())
@@ -452,6 +491,7 @@ def test_reject_or_cancel_ticket(
     assert result.outcome is None
     assert result.title == original.title
     assert result.description == original.description
+    assert result.environment == original.environment
     assert result.created_at == original.created_at
     assert result.updated_at >= original.updated_at
     assert len(result.events) == 2
@@ -513,7 +553,9 @@ def test_reject_or_cancel_non_open_ticket_returns_409(
 ) -> None:
     # Seed each disallowed state independently of other action endpoints.
     with create_session_factory(db_engine)() as session:
-        ticket = Ticket(title="Existing ticket", status=status, outcome=outcome)
+        ticket = Ticket(
+            title="Existing ticket", environment="local", status=status, outcome=outcome
+        )
         session.add(ticket)
         session.commit()
         before = TicketDetail.model_validate(ticket)
@@ -547,7 +589,8 @@ def test_reject_or_cancel_invalid_request_leaves_ticket_unchanged(
     field: str,
 ) -> None:
     created = client.post(
-        "/tickets", json={"title": "Deploy service", "actor": "deployer"}
+        "/tickets",
+        json={"title": "Deploy service", "environment": "local", "actor": "deployer"},
     )
     assert created.status_code == 201
     before = TicketDetail.model_validate(created.json())
@@ -566,7 +609,8 @@ def test_concurrent_approvals_only_one_succeeds(
     db_engine: Engine,
 ) -> None:
     created = client.post(
-        "/tickets", json={"title": "Deploy service", "actor": "deployer"}
+        "/tickets",
+        json={"title": "Deploy service", "environment": "local", "actor": "deployer"},
     )
 
     assert created.status_code == 201

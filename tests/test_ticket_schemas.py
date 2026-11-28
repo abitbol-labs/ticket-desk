@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from ticket_desk.tickets.models import TicketOutcome
+from ticket_desk.tickets.models import TicketEnvironment, TicketOutcome
 from ticket_desk.tickets.schemas import (
     TicketApprove,
     TicketCancel,
@@ -12,7 +12,9 @@ from ticket_desk.tickets.schemas import (
 
 
 def test_ticket_create_trims_title_and_actor() -> None:
-    payload = TicketCreate(title=" Test Title ", actor=" test-actor ")
+    payload = TicketCreate(
+        title=" Test Title ", environment=TicketEnvironment.LOCAL, actor=" test-actor "
+    )
 
     assert payload.title == "Test Title"
     assert payload.actor == "test-actor"
@@ -37,6 +39,7 @@ def test_ticket_create_rejects_whitespace_only(
         TicketCreate(
             title=title,
             actor=actor,
+            environment=TicketEnvironment.LOCAL,
         )
 
 
@@ -45,6 +48,7 @@ def test_ticket_comment_whitespace_is_none(comment: str) -> None:
     payload = TicketCreate(
         title="Test title",
         actor="test-actor",
+        environment=TicketEnvironment.PRODUCTION,
         comment=comment,
     )
 
@@ -55,6 +59,7 @@ def test_ticket_comment_is_preserved() -> None:
     payload = TicketCreate(
         title="Test title",
         actor="test-actor",
+        environment=TicketEnvironment.STAGING,
         comment="test comment",
     )
 
@@ -65,6 +70,7 @@ def test_ticket_description_and_comment_default_to_none() -> None:
     payload = TicketCreate(
         title="Test title",
         actor="test-actor",
+        environment=TicketEnvironment.DEVELOPMENT,
     )
 
     assert payload.description is None
@@ -93,6 +99,7 @@ def test_ticket_fields_rejects_exceeded_limit(
         TicketCreate(
             title=title,
             actor=actor,
+            environment=TicketEnvironment.LOCAL,
             description=description,
             comment=comment,
         )
