@@ -6,6 +6,12 @@ For example, an infrastructure deployer can create a ticket, poll until a separa
 
 ## Project status
 
+The bounded experimental v0.1 backend milestone is complete as of November 30,
+2026. Final checks passed: 192 tests, Ruff lint/format, and mypy. A freshly built
+API image was also verified over real HTTP against an isolated, disposable
+PostgreSQL database. This is an experimental integration target, not a claim of
+production readiness or a published release.
+
 The FastAPI application exposes a tested `/health` endpoint. Settings loading and validation are implemented and tested. Docker Compose runs the API and PostgreSQL for local development, and SQLAlchemy models define tickets and their events, including relationships and constraints.
 
 Ticket creation and retrieval with history are implemented and tested against PostgreSQL. The project includes request/response schemas, engine/session factories, application lifespan cleanup, the initial Alembic migration, and ticket/event persistence and outcome-constraint tests. Approval, rejection, cancellation, and closure are implemented with history and transition checks. Tickets require an environment (`local`, `development`, `staging`, or `production`). Listing supports status/environment filtering and pagination. All lifecycle actions use conditional updates, with deterministic tests for repeated and competing actions. Database tables are created through migrations, not application startup.
@@ -400,4 +406,16 @@ On Windows, `scripts\py_validate.cmd` checks lint, formatting, and types, then r
 
 ## Next implementation steps
 
-Conditional updates, deterministic contention tests, and event-insert rollback coverage are complete. Next, run final checks, manually verify the documented workflows with the current image, and reconcile documentation before proceeding to MCP, a narrow agent workflow, and evaluations. Extra model/migration edge-case coverage remains deferred.
+Conditional updates, deterministic contention tests, event-insert rollback coverage,
+and final container workflow verification are complete. The next phase is a minimal
+MCP server calling the HTTP API, followed by a narrow agent workflow and evaluations.
+Extra model/migration edge-case coverage remains deferred.
+
+Final container verification used a separate Compose project with temporary database
+storage and an ephemeral localhost API port. It covered fresh migrations to
+`f72c8e90d1ac`, health metadata, Swagger/OpenAPI, creation and retrieval in all four
+environments, approval and both closure outcomes, rejection/cancellation, unchanged
+history on conflicts, filters/pagination, representative 404/422 responses, and
+retained ticket/history responses after API restart. The verification containers
+and network were removed afterward. This was scripted HTTP verification of the
+current Dockerfile, not a Kubernetes deployment or a database-restart durability test.

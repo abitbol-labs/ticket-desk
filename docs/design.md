@@ -182,6 +182,17 @@ The native enums and check constraints validate each row; they do not enforce tr
 
 ## Testing
 
+Final milestone verification on November 30, 2026 passed 192 tests, Ruff lint and
+format checks (27 files), and mypy (19 files). A separate live HTTP run used the
+current Dockerfile, a fresh PostgreSQL database in temporary storage, explicit
+local/docker metadata, and an ephemeral localhost port. It verified migrations,
+health/docs/OpenAPI, all lifecycle paths including both closure outcomes,
+history preservation on conflicts, list filters/pagination, representative
+404/422 responses, and unchanged ticket/history responses after API restart.
+The disposable verification stack was removed afterward. This supplements the
+TestClient integration suite; it does not verify Kubernetes or database restart
+durability. The bounded experimental v0.1 backend milestone is complete.
+
 `tests/api/test_ticket_atomicity.py` injects a real PostgreSQL event-insert
 failure in six cases: create, approve, reject, cancel, close-success, and
 close-failure. A scoped TicketEvent before_insert listener queries the ticket
@@ -225,7 +236,7 @@ The current persistence/API test lifecycle is:
 
 The session-scoped `db_engine` fixture depends on `docker_compose` and `db_settings`. It runs migrations using explicit test environment variables, `check=True`, and a 60-second timeout, then creates an engine with dotenv loading disabled. Fixture teardown disposes of that engine before Docker teardown. The function-scoped `client` fixture creates a fresh app/TestClient with explicit test settings and lifespan cleanup. API apps create their own engines against the same test database. The local `approved_ticket` fixture prepares create/approve state for closure tests. Listing tests clear events and tickets before and after each test in the disposable database; other tests continue to use their own record IDs. Tests run serially. Fixed project name and port assume serial runs; parallel runs require isolation.
 
-Environment coverage currently includes persisted/returned values, preservation during lifecycle actions, and a production-only listing test asserting the returned ID and filtered total. Combined filters, environment-specific pagination, all four filter values, and dedicated invalid/missing environment cases remain untested. Listing cleanup is module-scoped in applicability: a test in another module does not get that autouse fixture.
+Environment coverage in the committed suite includes persisted/returned values, preservation during lifecycle actions, and a production-only listing test asserting the returned ID and filtered total. Dedicated suite cases for combined filters, environment-specific pagination, all four filter values, and invalid/missing environments remain to be added. Final live HTTP verification separately exercised a combined status/environment filter, all four creation environments, missing creation environment, and an invalid environment filter. Listing cleanup is module-scoped in applicability: a test in another module does not get that autouse fixture.
 
 Remaining dedicated integration coverage includes:
 
