@@ -44,6 +44,16 @@ Current modules are `config.py` for settings, `database.py` for `ModelBase` and 
 
 Settings trim host, user, and database names and reject blank values. Password values are preserved without trimming; they are required to be present but may currently be empty or whitespace-only. Default application creation requires database settings even though the health endpoint does not connect to PostgreSQL.
 
+`Settings.app_environment` accepts `local`, `development`, `staging`, or
+`production`; `Settings.app_runtime` accepts `local`, `docker`, or `kubernetes`.
+Both use Literal validation and default to `local`. Their environment-variable
+names are `APP_ENVIRONMENT` and `APP_RUNTIME`. The health handler reads them from
+the selected Settings instance and returns `environment` and `runtime` alongside
+title, version, and `status: "OK"`. These are explicit deployment labels, not
+runtime detection or readiness checks, and are independent of ticket environments.
+Compose forwards APP_ENVIRONMENT with a local fallback and fixes APP_RUNTIME to
+docker. The local Kubernetes manifest explicitly sets local/kubernetes.
+
 ### Local Kubernetes deployment
 
 An alternative Docker Desktop deployment is implemented under `infrastructure/kubernetes/`; see its [walkthrough](../infrastructure/kubernetes/README.md) for setup commands and verification. It uses separate API and PostgreSQL Deployments, each with one desired replica, and ClusterIP Services. The API connects to `postgres:5432`; local access uses port-forward from localhost:8001 to the API Service on port 8000.
@@ -178,7 +188,7 @@ Polling has a ten-second deadline and a short interval; each observation uses a 
 
 Current coverage includes health, configuration, lifespan, creation-schema validation, PostgreSQL connectivity, ticket/event persistence and relationships, representative invalid outcome checks, both valid closing outcomes, and create/get plus all lifecycle API integration tests including missing-ticket handling, conflicts, and selected invalid requests. API tests use TestClient with explicit test settings and real PostgreSQL, not a deployed HTTP server. The POST test compares response IDs/values/timestamps with independently queried records and checks timestamp awareness and a two-second-tolerance request window.
 
-The health test injects explicit settings and disables `.env` loading. Dedicated coverage for importing without configuration and for the factory's default-settings path remains to be added.
+The health test injects explicit settings and disables `.env` loading. It asserts HTTP 200 and the full response, including nondefault environment `staging` and runtime `docker`, proving configuration reaches the response. The focused health/configuration run passed 20 tests; the subsequent full suite passed 178. Default values, valid overrides, and invalid-value rejection for the new settings were checked manually; dedicated automated settings tests for those cases and environment-variable loading remain to be added. Dedicated coverage for importing without configuration and for the factory's default-settings path also remains to be added.
 
 ### Unit tests
 

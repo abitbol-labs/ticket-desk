@@ -93,6 +93,26 @@ Compose maps `DB_USER`, `DB_PASSWORD`, and `DB_NAME` to the image's `POSTGRES_*`
 
 ### Application settings and factory
 
+| Variable | Allowed values | Default |
+| --- | --- | --- |
+| `APP_ENVIRONMENT` | `local`, `development`, `staging`, `production` | `local` |
+| `APP_RUNTIME` | `local`, `docker`, `kubernetes` | `local` |
+
+These settings describe the TicketDesk service and are returned as `environment`
+and `runtime` by `/health`. They are explicitly configured, not automatically
+detected. Invalid values fail settings validation at application creation.
+The service environment is independent of each ticket's required `environment`,
+which describes the requested work.
+
+Both settings are documented with per-variable comments in `.env.example`.
+Direct local runs read `.env`; environment variables take precedence. Compose
+passes `APP_ENVIRONMENT: ${APP_ENVIRONMENT:-local}` and explicitly sets
+`APP_RUNTIME: docker`. The Docker Desktop Kubernetes manifest sets
+`APP_ENVIRONMENT: local` and `APP_RUNTIME: kubernetes` without reading `.env`.
+Thus the default deployment pairs are local/local, local/docker, and
+local/kubernetes, respectively. Recreate the service after configuration changes;
+rebuild its image when application code changes.
+
 `APP_TITLE` defaults to `Ticket Desk API`. `APP_VERSION` defaults to the installed `ticket-desk` package version, read through `importlib.metadata`; it can also be overridden through configuration. Update the release version in `pyproject.toml` and run `uv sync` to refresh installed package metadata.
 
 `create_app` accepts an optional `Settings` instance. When none is supplied, it loads and validates settings during application creation. Importing `ticket_desk.api.main` does not create the application or instantiate settings. FastAPI and the health response use the selected settings' title and version.
@@ -174,13 +194,15 @@ Expect HTTP `200` and this JSON body:
 {
   "title": "Ticket Desk API",
   "version": "0.1.0",
-  "status": "OK"
+  "status": "OK",
+  "environment": "local",
+  "runtime": "local"
 }
 ```
 
 Interactive API documentation is available at <http://127.0.0.1:8000/docs>. Stop the server with `Ctrl+C`.
 
-The example assumes the default title and installed version `0.1.0`. The current health endpoint checks that the API can respond; it does not check database connectivity. PostgreSQL is not needed to run this endpoint, but the default application factory still requires valid database settings at startup.
+The example assumes the default title, installed version `0.1.0`, and a direct local run with default app settings. Compose reports `runtime: "docker"`; the local Kubernetes manifest configures `runtime: "kubernetes"`. The current health endpoint checks that the API can respond; it does not check database connectivity or verify the configured deployment labels. PostgreSQL is not needed to run this endpoint, but the default application factory still requires valid database settings at startup.
 
 ## Create and retrieve tickets
 
@@ -333,7 +355,7 @@ uv run pytest -m integration -v
 
 Unit tests require neither Docker nor a running Uvicorn server:
 
-- `tests/api/test_health.py` passes explicit settings to the app factory, disables `.env` loading, and uses `TestClient` to check the configured health response.
+- `tests/api/test_health.py` passes explicit settings to the app factory, disables `.env` loading, and uses `TestClient` to check HTTP 200 and the complete health response. It supplies nondefault `staging`/`docker` values to verify that environment and runtime come from settings, alongside title, version, and status. It does not require a database connection.
 - `tests/api/test_config.py` checks environment and temporary `.env` loading, environment precedence, required settings, blank host/user/database names, the default port, and port validation.
 - `tests/api/test_lifespan.py` checks deferred engine creation, session-factory storage, and engine disposal during normal shutdown and failed startup, using mocks.
 - `tests/api/test_ticket_schemas.py` checks title/actor trimming and blank rejection, blank-comment normalization, optional defaults, and field-length limits, and actor/comment validation for every action schema. Closure tests also cover required outcome values.

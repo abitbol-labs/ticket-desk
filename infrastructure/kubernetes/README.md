@@ -4,6 +4,16 @@ This walkthrough runs one API replica and one PostgreSQL instance on a local Doc
 
 Run commands from the repository root in a POSIX-compatible shell. Docker Desktop must be running Linux containers with Kubernetes enabled, and `kubectl` must be installed. Host-side Python and uv are not required for these steps. Kubernetes does not read `compose.yml` or your local `.env`.
 
+The API Deployment explicitly sets `APP_ENVIRONMENT=local` and
+`APP_RUNTIME=kubernetes`. After building the current image and deploying it,
+`/health` should return `environment: "local"` and `runtime: "kubernetes"`
+alongside title, version, and status. These are configured service labels, not
+automatic detection or the environment of an individual ticket. Change
+APP_ENVIRONMENT in the manifest when targeting a different deployment environment.
+The health metadata change was verified by the owner in Docker Compose; its
+Kubernetes manifest was parsed and checked locally but has not been applied or
+verified on a cluster.
+
 ## Contents
 
 - [Resources and connections](#resources-and-connections)

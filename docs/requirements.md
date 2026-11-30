@@ -8,6 +8,15 @@ Ticket-desk is an experimental, standalone API-based ticketing system that can b
 
 It is not a library to embed or a template to copy into each consuming project.
 
+## Service health metadata
+
+`GET /health` returns HTTP 200 with `title`, `version`, `status: "OK"`,
+`environment`, and `runtime`. Service environment accepts `local`, `development`,
+`staging`, or `production`; runtime accepts `local`, `docker`, or `kubernetes`.
+Both default to `local` and are configured explicitly, without runtime detection.
+These labels describe the service, independently of ticket environments. This
+endpoint confirms API responsiveness; it does not verify database readiness.
+
 ## Participants and workflow
 
 1. A consuming application creates a ticket describing requested work.
