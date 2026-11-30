@@ -358,7 +358,9 @@ The session-scoped `db_engine` fixture applies migrations once in a blocking sub
 
 Environment persistence and preservation across lifecycle actions are asserted in existing tests. Dedicated missing/null/invalid environment tests, all-value filter parametrization, combined status/environment filters, filtered pagination, and populated-database backfill regression coverage remain to be added.
 
-Explicit event timestamp-tie ordering, nonexistent-ticket foreign-key rejection, downgrade/re-upgrade, injected transaction failures, and deterministically overlapping concurrent transitions still need dedicated tests. The approval test starts two requests using ThreadPoolExecutor and Barrier, checks one 200 and one 409, and verifies exactly one persisted approval event. The barrier aligns request starts but does not guarantee database overlap, so it is not yet a reliable regression test for the original race. Listing tests clear events and tickets before and after each test in the disposable database; other tests continue to use their own record IDs. Tests run serially. CI runs the full suite, including provisioning the test database.
+The approval concurrency test holds the ticket row locked in a separate transaction, starts two requests, and waits until PostgreSQL reports both UPDATEs blocked behind that transaction (directly or through the other waiter). Only then does it release the lock. It checks one 200 and one 409, approved status with no outcome, and exactly one persisted approval event. Observation has a ten-second deadline; failure releases the lock before waiting for worker shutdown. A temporary restoration of the old read-then-update behavior made this test fail with two 200 responses, confirming that it detects the original race.
+
+Explicit event timestamp-tie ordering, nonexistent-ticket foreign-key rejection, downgrade/re-upgrade, injected transaction failures, and competing reject/cancel/close actions still need dedicated tests. Listing tests clear events and tickets before and after each test in the disposable database; other tests continue to use their own record IDs. Tests run serially. CI runs the full suite, including provisioning the test database.
 
 Run lint, formatting validation, and type checks:
 
@@ -374,6 +376,6 @@ On Windows, `scripts\py_validate.cmd` checks lint, formatting, and types, then r
 
 ## Next implementation steps
 
-1. Strengthen approval concurrency testing to guarantee database overlap, then extend conditional updates to rejection, cancellation, and closure with competing-action tests.
+1. Extend conditional updates to rejection, cancellation, and closure with competing-action tests. Deterministic approval concurrency coverage is complete.
 2. Add failure-injection coverage proving event insertion failure rolls back the ticket change.
 3. Run final checks and reconcile documentation, then proceed to MCP, a narrow agent workflow, and evaluations. Extra model/migration edge-case coverage remains deferred.

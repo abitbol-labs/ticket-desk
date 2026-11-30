@@ -1,10 +1,10 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from threading import Barrier
+from time import monotonic, sleep
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine
+from sqlalchemy import Engine, select, text
 
 from ticket_desk.api.database import create_session_factory
 from ticket_desk.api.tickets.models import (
@@ -618,10 +618,7 @@ def test_concurrent_approvals_only_one_succeeds(
     ticket = TicketDetail.model_validate(created.json())
     ticket_id = ticket.id
 
-    barrier = Barrier(2)
-
     def approve(actor: str) -> int:
-        barrier.wait(timeout=5)
         response = client.post(
             f"/tickets/{ticket_id}/approve",
             json={"actor": actor},
@@ -629,8 +626,54 @@ def test_concurrent_approvals_only_one_succeeds(
         return response.status_code
 
     with ThreadPoolExecutor(max_workers=2) as executor:
-        first = executor.submit(approve, "reviewer-one")
-        second = executor.submit(approve, "reviewer-two")
+        # Hold the row until both requests are actually waiting in PostgreSQL.
+        # Nest the transaction inside the executor so even a failed assertion
+        # releases the lock before executor shutdown waits for the workers.
+        with db_engine.begin() as blocker:
+            blocker.execute(
+                select(Ticket.id).where(Ticket.id == ticket_id).with_for_update()
+            ).scalar_one()
+            blocker_pid = blocker.scalar(text("SELECT pg_backend_pid()"))
+
+            first = executor.submit(approve, "reviewer-one")
+            second = executor.submit(approve, "reviewer-two")
+
+            # A waiter can be blocked behind the other waiter rather than
+            # directly behind our transaction. Follow the entire blocking chain.
+            waiting_updates = text("""
+                WITH RECURSIVE blocked(pid) AS (
+                    SELECT CAST(:blocker_pid AS integer)
+                    UNION
+                    SELECT activity.pid
+                    FROM pg_stat_activity AS activity
+                    JOIN blocked ON blocked.pid = ANY(pg_blocking_pids(activity.pid))
+                    WHERE activity.datname = current_database()
+                )
+                SELECT activity.pid
+                FROM pg_stat_activity AS activity
+                JOIN blocked USING (pid)
+                WHERE activity.pid <> :blocker_pid
+                  AND activity.wait_event_type = 'Lock'
+                  AND activity.query LIKE 'UPDATE tickets SET%'
+            """)
+
+            # Autocommit gives each observation a fresh statistics snapshot.
+            with db_engine.connect().execution_options(
+                isolation_level="AUTOCOMMIT"
+            ) as observer:
+                deadline = monotonic() + 10
+                while True:
+                    waiting_pids = observer.scalars(
+                        waiting_updates, {"blocker_pid": blocker_pid}
+                    ).all()
+                    if len(waiting_pids) == 2:
+                        break
+                    assert monotonic() < deadline, (
+                        "Both approval UPDATEs must overlap behind the row lock; "
+                        f"observed waiting PIDs: {waiting_pids}; "
+                        f"requests finished: {first.done()}, {second.done()}"
+                    )
+                    sleep(0.05)
 
         status = [
             first.result(timeout=10),
