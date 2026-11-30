@@ -178,13 +178,30 @@ Each creation or transition must persist the ticket change and history entry in 
 
 All four actions use update(Ticket) with ID and source-status predicates and returning(Ticket). Approve/reject/cancel require OPEN; close requires APPROVED and sets CLOSED plus the supplied outcome in the same UPDATE. session.scalars(statement).one_or_none() returns the updated ORM object or None. On no match, a separate lookup distinguishes 404 from 409. The event is appended only after a successful update and shares its transaction. The handlers retain the existing straightforward pattern without a new service abstraction.
 
-The native enums and check constraints validate each row; they do not enforce transitions or require a matching history row. Creation and all lifecycle handlers commit ticket and event together. Closure writes the supplied outcome to both records. Failure-injection testing remains to be added. Competing transitions from the same source state have one winner; a valid sequence such as approval followed by closure can still succeed as two distinct transitions.
+The native enums and check constraints validate each row; they do not enforce transitions or require a matching history row. Creation and all lifecycle handlers commit ticket and event together. Closure writes the supplied outcome to both records. Failure-injection tests now verify transaction rollback for creation and all lifecycle actions, including both closure outcomes. Competing transitions from the same source state have one winner; a valid sequence such as approval followed by closure can still succeed as two distinct transitions.
 
 ## Testing
 
+`tests/api/test_ticket_atomicity.py` injects a real PostgreSQL event-insert
+failure in six cases: create, approve, reject, cancel, close-success, and
+close-failure. A scoped TicketEvent before_insert listener queries the ticket
+through the request's own connection, confirming that its INSERT/UPDATE has
+already reached the database. It then sets system_message to 201 characters,
+exceeding VARCHAR(200). Tests assert SQLAlchemy DataError with PostgreSQL SQLSTATE
+22001, rather than mocking commit or failing request validation.
+
+A fresh session verifies no ticket/event remains after failed creation, or exact
+TicketDetail equality with the pre-action snapshot after a failed transition.
+This includes timestamps, outcome, immutable fields, and all prior history.
+The listener is removed in finally. Retrying through the same application then
+succeeds, and another fresh session verifies the persisted response and one new
+event. TestClient propagates the unhandled database exception; these tests do
+not introduce or assert a custom HTTP 500 response. No application or migration
+change was necessary. These listeners assume the suite's existing serial execution.
+
 The parameterized lifecycle concurrency test locks the target ticket with SELECT FOR UPDATE in a separate transaction before starting two HTTP requests through TestClient. An autocommit observer polls pg_stat_activity and recursively follows pg_blocking_pids from the locking connection. Following the blocking chain accounts for one request waiting behind the other. The test releases the row only after observing two waiting ticket UPDATEs, guaranteeing database overlap rather than merely simultaneous request starts. PostgreSQL documents both direct lock blockers and wait-queue blockers in [pg_blocking_pids](https://www.postgresql.org/docs/18/functions-info.html).
 
-Polling has a ten-second deadline and a short interval; each observation uses a fresh transaction snapshot. The lock transaction is nested inside the thread executor, so timeout/assertion failure releases the lock before executor shutdown waits for requests. Nine cases cover approve/approve, approve/reject, approve/cancel, reject/reject, reject/cancel, cancel/cancel, and close/close with success/success, failure/failure, and success/failure outcomes. The test expects one 200 and one 409, then checks the winner's status/outcome, retained environment and prior history, and exactly one new event with the winning actor, comment, system message, and outcome. Before implementing the new handlers, all eight additional cases reproduced duplicate successes. After the fixes, the full suite passed 186 tests; Ruff lint/format and mypy also passed. Event-insertion failure coverage remains the next milestone.
+Polling has a ten-second deadline and a short interval; each observation uses a fresh transaction snapshot. The lock transaction is nested inside the thread executor, so timeout/assertion failure releases the lock before executor shutdown waits for requests. Nine cases cover approve/approve, approve/reject, approve/cancel, reject/reject, reject/cancel, cancel/cancel, and close/close with success/success, failure/failure, and success/failure outcomes. The test expects one 200 and one 409, then checks the winner's status/outcome, retained environment and prior history, and exactly one new event with the winning actor, comment, system message, and outcome. Before implementing the new handlers, all eight additional cases reproduced duplicate successes. After the fixes, the full suite passed 186 tests; Ruff lint/format and mypy also passed. Event-insertion failure coverage is now complete; final workflow verification remains.
 
 Current coverage includes health, configuration, lifespan, creation-schema validation, PostgreSQL connectivity, ticket/event persistence and relationships, representative invalid outcome checks, both valid closing outcomes, and create/get plus all lifecycle API integration tests including missing-ticket handling, conflicts, and selected invalid requests. API tests use TestClient with explicit test settings and real PostgreSQL, not a deployed HTTP server. The POST test compares response IDs/values/timestamps with independently queried records and checks timestamp awareness and a two-second-tolerance request window.
 
@@ -215,7 +232,6 @@ Remaining dedicated integration coverage includes:
 - Migration downgrade/re-upgrade and detailed schema inspection beyond table existence.
 - An event cannot reference a nonexistent ticket.
 - History ordering resolves timestamp ties by ID (normal multi-event history is covered).
-- A failed history insertion rolls back the associated ticket change.
 - Invalid create/approve requests leave no changes.
 
 ## Open decisions

@@ -77,6 +77,7 @@ Actors are unverified labels such as `infra-deployer`, `lior`, or `approval-scri
 - Closure history records the execution outcome.
 - System messages and client comments are stored separately. When displayed together, the client comment follows the system message.
 - A ticket update and its history insertion succeed or fail together.
+- Failed creation leaves neither a ticket nor its creation event. Failed lifecycle actions preserve the previous ticket fields, timestamps, and history. PostgreSQL failure-injection tests verify these guarantees for creation and every action, including both closure outcomes.
 - Repeated and invalid actions do not change the ticket, its timestamps, or its history.
 
 Example display: `Ticket rejected. This is no longer needed.` The system supplies the first sentence and the caller supplies the second.

@@ -382,7 +382,9 @@ Environment persistence and preservation across lifecycle actions are asserted i
 
 The parameterized concurrency test holds the ticket row locked in a separate transaction, starts two requests, and waits until PostgreSQL reports both UPDATEs blocked behind that transaction (directly or through the other waiter). Only then does it release the lock. Nine cases cover every pair of approve/reject/cancel actions, including duplicates, and duplicate closes with matching or different outcomes. Each checks one 200 and one 409, the winning status/outcome, unchanged prior history and environment, and exactly one new event matching the winner's actor, comment, and outcome. Observation has a ten-second deadline; failure releases the lock before waiting for worker shutdown. Before the reject/cancel/close fixes, all eight added cases failed with two 200 responses; all nine pass with conditional updates.
 
-Explicit event timestamp-tie ordering, nonexistent-ticket foreign-key rejection, downgrade/re-upgrade, and injected transaction failures still need dedicated tests. Listing tests clear events and tickets before and after each test in the disposable database; other tests continue to use their own record IDs. Tests run serially. CI runs the full suite, including provisioning the test database.
+`tests/api/test_ticket_atomicity.py` covers six event-insert failure cases: creation, approval, rejection, cancellation, and closure with each outcome. A temporary SQLAlchemy listener observes the ticket's pending write in the request transaction, then makes the event message exceed PostgreSQL's column length. The database rejects the event INSERT. Fresh sessions verify that failed creation leaves no ticket or event and failed actions preserve the complete prior ticket/history snapshot, including timestamps and outcome. The listener is removed in `finally`; retrying then succeeds and persists exactly one new event. These tests use the disposable database and TestClient's exception propagation, not a new HTTP error contract.
+
+Explicit event timestamp-tie ordering, nonexistent-ticket foreign-key rejection, and downgrade/re-upgrade still need dedicated tests. Listing tests clear events and tickets before and after each test in the disposable database; other tests continue to use their own record IDs. Tests run serially. CI runs the full suite, including provisioning the test database.
 
 Run lint, formatting validation, and type checks:
 
@@ -398,5 +400,4 @@ On Windows, `scripts\py_validate.cmd` checks lint, formatting, and types, then r
 
 ## Next implementation steps
 
-1. Add failure-injection coverage proving event insertion failure rolls back the ticket change. Conditional updates and deterministic contention tests for all lifecycle actions are complete.
-2. Run final checks and reconcile documentation, then proceed to MCP, a narrow agent workflow, and evaluations. Extra model/migration edge-case coverage remains deferred.
+Conditional updates, deterministic contention tests, and event-insert rollback coverage are complete. Next, run final checks, manually verify the documented workflows with the current image, and reconcile documentation before proceeding to MCP, a narrow agent workflow, and evaluations. Extra model/migration edge-case coverage remains deferred.
