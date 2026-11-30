@@ -157,19 +157,31 @@ def close_ticket(
     ticket_id: int, payload: TicketClose, request: Request
 ) -> TicketDetail:
     with request.app.state.session_factory() as session:
-        ticket: Ticket | None = session.get(Ticket, ticket_id)
+        statement = (
+            update(Ticket)
+            .where(
+                Ticket.id == ticket_id,
+                Ticket.status == TicketStatus.APPROVED,
+            )
+            .values(status=TicketStatus.CLOSED, outcome=payload.outcome)
+            .returning(Ticket)
+        )
+
+        ticket = session.scalars(statement).one_or_none()
 
         if ticket is None:
-            raise HTTPException(status_code=404, detail="Ticket not found")
+            existing_ticket = session.get(Ticket, ticket_id)
 
-        if ticket.status != TicketStatus.APPROVED:
+            if existing_ticket is None:
+                raise HTTPException(status_code=404, detail="Ticket not found")
+
             raise HTTPException(
                 status_code=409,
-                detail=f"Cannot close ticket with status '{ticket.status.value}'.",
+                detail=(
+                    f"Cannot close ticket with status '{existing_ticket.status.value}'."
+                ),
             )
 
-        ticket.status = TicketStatus.CLOSED
-        ticket.outcome = payload.outcome
         ticket.events.append(
             TicketEvent(
                 event_type=TicketEventType.CLOSED,
@@ -190,18 +202,32 @@ def reject_ticket(
     ticket_id: int, payload: TicketReject, request: Request
 ) -> TicketDetail:
     with request.app.state.session_factory() as session:
-        ticket = session.get(Ticket, ticket_id)
+        statement = (
+            update(Ticket)
+            .where(
+                Ticket.id == ticket_id,
+                Ticket.status == TicketStatus.OPEN,
+            )
+            .values(status=TicketStatus.REJECTED)
+            .returning(Ticket)
+        )
+
+        ticket = session.scalars(statement).one_or_none()
 
         if ticket is None:
-            raise HTTPException(status_code=404, detail="Ticket not found")
+            existing_ticket = session.get(Ticket, ticket_id)
 
-        if ticket.status != TicketStatus.OPEN:
+            if existing_ticket is None:
+                raise HTTPException(status_code=404, detail="Ticket not found")
+
             raise HTTPException(
                 status_code=409,
-                detail=f"Cannot reject ticket with status '{ticket.status.value}'.",
+                detail=(
+                    "Cannot reject ticket with status "
+                    f"'{existing_ticket.status.value}'."
+                ),
             )
 
-        ticket.status = TicketStatus.REJECTED
         ticket.events.append(
             TicketEvent(
                 event_type=TicketEventType.REJECTED,
@@ -221,18 +247,32 @@ def cancel_ticket(
     ticket_id: int, payload: TicketCancel, request: Request
 ) -> TicketDetail:
     with request.app.state.session_factory() as session:
-        ticket = session.get(Ticket, ticket_id)
+        statement = (
+            update(Ticket)
+            .where(
+                Ticket.id == ticket_id,
+                Ticket.status == TicketStatus.OPEN,
+            )
+            .values(status=TicketStatus.CANCELLED)
+            .returning(Ticket)
+        )
+
+        ticket = session.scalars(statement).one_or_none()
 
         if ticket is None:
-            raise HTTPException(status_code=404, detail="Ticket not found")
+            existing_ticket = session.get(Ticket, ticket_id)
 
-        if ticket.status != TicketStatus.OPEN:
+            if existing_ticket is None:
+                raise HTTPException(status_code=404, detail="Ticket not found")
+
             raise HTTPException(
                 status_code=409,
-                detail=f"Cannot cancel ticket with status '{ticket.status.value}'.",
+                detail=(
+                    "Cannot cancel ticket with status "
+                    f"'{existing_ticket.status.value}'."
+                ),
             )
 
-        ticket.status = TicketStatus.CANCELLED
         ticket.events.append(
             TicketEvent(
                 event_type=TicketEventType.CANCELLED,

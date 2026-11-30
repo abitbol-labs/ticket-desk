@@ -8,7 +8,7 @@ For example, an infrastructure deployer can create a ticket, poll until a separa
 
 The FastAPI application exposes a tested `/health` endpoint. Settings loading and validation are implemented and tested. Docker Compose runs the API and PostgreSQL for local development, and SQLAlchemy models define tickets and their events, including relationships and constraints.
 
-Ticket creation and retrieval with history are implemented and tested against PostgreSQL. The project includes request/response schemas, engine/session factories, application lifespan cleanup, the initial Alembic migration, and ticket/event persistence and outcome-constraint tests. Approval, rejection, cancellation, and closure are implemented with history and transition checks. Tickets require an environment (`local`, `development`, `staging`, or `production`). Listing supports status/environment filtering and pagination. Approval uses a conditional update; concurrency protection for the other transitions remains outstanding. Database tables are created through migrations, not application startup.
+Ticket creation and retrieval with history are implemented and tested against PostgreSQL. The project includes request/response schemas, engine/session factories, application lifespan cleanup, the initial Alembic migration, and ticket/event persistence and outcome-constraint tests. Approval, rejection, cancellation, and closure are implemented with history and transition checks. Tickets require an environment (`local`, `development`, `staging`, or `production`). Listing supports status/environment filtering and pagination. All lifecycle actions use conditional updates, with deterministic tests for repeated and competing actions. Database tables are created through migrations, not application startup.
 
 Its scope is deliberately small: provide a standalone integration target for ticket creation, approval, and completion tracking.
 
@@ -254,7 +254,7 @@ curl -i -X POST http://127.0.0.1:8000/tickets/1/close \
 
 Alternatively, POST to `/tickets/{id}/reject` or `/tickets/{id}/cancel` while the ticket is open, with an actor and optional comment. Rejection and cancellation leave the outcome null. Closure requires an approved ticket and an outcome of `success` or `failure`, recorded on both the ticket and closure event.
 
-Successful actions return `200` with full history. Missing tickets return `404`; repeated or invalid transitions return `409` without modifying the ticket or history. Invalid request data returns `422`. Actor/comment validation follows the creation rules. Approval updates only rows whose status is still open, using a conditional UPDATE with RETURNING. Rejection, cancellation, and closure still read then modify the row, so concurrent conflicting actions are not fully protected yet.
+Successful actions return `200` with full history. Missing tickets return `404`; repeated or invalid transitions return `409` without modifying the ticket or history. Invalid request data returns `422`. Actor/comment validation follows the creation rules. All actions use conditional UPDATE with RETURNING: approve/reject/cancel require open status, and close requires approved status. Competing actions from the same source state produce one success and one conflict, with only the winning event persisted. Closure updates status and outcome together.
 
 ## Run and check PostgreSQL
 
@@ -380,9 +380,9 @@ The session-scoped `db_engine` fixture applies migrations once in a blocking sub
 
 Environment persistence and preservation across lifecycle actions are asserted in existing tests. Dedicated missing/null/invalid environment tests, all-value filter parametrization, combined status/environment filters, filtered pagination, and populated-database backfill regression coverage remain to be added.
 
-The approval concurrency test holds the ticket row locked in a separate transaction, starts two requests, and waits until PostgreSQL reports both UPDATEs blocked behind that transaction (directly or through the other waiter). Only then does it release the lock. It checks one 200 and one 409, approved status with no outcome, and exactly one persisted approval event. Observation has a ten-second deadline; failure releases the lock before waiting for worker shutdown. A temporary restoration of the old read-then-update behavior made this test fail with two 200 responses, confirming that it detects the original race.
+The parameterized concurrency test holds the ticket row locked in a separate transaction, starts two requests, and waits until PostgreSQL reports both UPDATEs blocked behind that transaction (directly or through the other waiter). Only then does it release the lock. Nine cases cover every pair of approve/reject/cancel actions, including duplicates, and duplicate closes with matching or different outcomes. Each checks one 200 and one 409, the winning status/outcome, unchanged prior history and environment, and exactly one new event matching the winner's actor, comment, and outcome. Observation has a ten-second deadline; failure releases the lock before waiting for worker shutdown. Before the reject/cancel/close fixes, all eight added cases failed with two 200 responses; all nine pass with conditional updates.
 
-Explicit event timestamp-tie ordering, nonexistent-ticket foreign-key rejection, downgrade/re-upgrade, injected transaction failures, and competing reject/cancel/close actions still need dedicated tests. Listing tests clear events and tickets before and after each test in the disposable database; other tests continue to use their own record IDs. Tests run serially. CI runs the full suite, including provisioning the test database.
+Explicit event timestamp-tie ordering, nonexistent-ticket foreign-key rejection, downgrade/re-upgrade, and injected transaction failures still need dedicated tests. Listing tests clear events and tickets before and after each test in the disposable database; other tests continue to use their own record IDs. Tests run serially. CI runs the full suite, including provisioning the test database.
 
 Run lint, formatting validation, and type checks:
 
@@ -398,6 +398,5 @@ On Windows, `scripts\py_validate.cmd` checks lint, formatting, and types, then r
 
 ## Next implementation steps
 
-1. Extend conditional updates to rejection, cancellation, and closure with competing-action tests. Deterministic approval concurrency coverage is complete.
-2. Add failure-injection coverage proving event insertion failure rolls back the ticket change.
-3. Run final checks and reconcile documentation, then proceed to MCP, a narrow agent workflow, and evaluations. Extra model/migration edge-case coverage remains deferred.
+1. Add failure-injection coverage proving event insertion failure rolls back the ticket change. Conditional updates and deterministic contention tests for all lifecycle actions are complete.
+2. Run final checks and reconcile documentation, then proceed to MCP, a narrow agent workflow, and evaluations. Extra model/migration edge-case coverage remains deferred.

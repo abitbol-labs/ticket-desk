@@ -604,9 +604,27 @@ def test_reject_or_cancel_invalid_request_leaves_ticket_unchanged(
 
 
 @pytest.mark.integration
-def test_concurrent_approvals_only_one_succeeds(
+@pytest.mark.parametrize(
+    ("first_action", "second_action", "first_outcome", "second_outcome"),
+    [
+        ("approve", "approve", None, None),
+        ("approve", "reject", None, None),
+        ("approve", "cancel", None, None),
+        ("reject", "reject", None, None),
+        ("reject", "cancel", None, None),
+        ("cancel", "cancel", None, None),
+        ("close", "close", TicketOutcome.SUCCESS, TicketOutcome.SUCCESS),
+        ("close", "close", TicketOutcome.FAILURE, TicketOutcome.FAILURE),
+        ("close", "close", TicketOutcome.SUCCESS, TicketOutcome.FAILURE),
+    ],
+)
+def test_concurrent_actions_only_one_succeeds(
     client: TestClient,
     db_engine: Engine,
+    first_action: str,
+    second_action: str,
+    first_outcome: TicketOutcome | None,
+    second_outcome: TicketOutcome | None,
 ) -> None:
     created = client.post(
         "/tickets",
@@ -618,10 +636,20 @@ def test_concurrent_approvals_only_one_succeeds(
     ticket = TicketDetail.model_validate(created.json())
     ticket_id = ticket.id
 
-    def approve(actor: str) -> int:
+    if first_action == "close":
+        approved = client.post(
+            f"/tickets/{ticket_id}/approve", json={"actor": "setup-reviewer"}
+        )
+        assert approved.status_code == 200
+        ticket = TicketDetail.model_validate(approved.json())
+
+    def act(action: str, actor: str, outcome: TicketOutcome | None) -> int:
+        payload = {"actor": actor, "comment": f"Requested by {actor}."}
+        if outcome is not None:
+            payload["outcome"] = outcome
         response = client.post(
-            f"/tickets/{ticket_id}/approve",
-            json={"actor": actor},
+            f"/tickets/{ticket_id}/{action}",
+            json=payload,
         )
         return response.status_code
 
@@ -635,8 +663,8 @@ def test_concurrent_approvals_only_one_succeeds(
             ).scalar_one()
             blocker_pid = blocker.scalar(text("SELECT pg_backend_pid()"))
 
-            first = executor.submit(approve, "reviewer-one")
-            second = executor.submit(approve, "reviewer-two")
+            first = executor.submit(act, first_action, "actor-one", first_outcome)
+            second = executor.submit(act, second_action, "actor-two", second_outcome)
 
             # A waiter can be blocked behind the other waiter rather than
             # directly behind our transaction. Follow the entire blocking chain.
@@ -669,7 +697,7 @@ def test_concurrent_approvals_only_one_succeeds(
                     if len(waiting_pids) == 2:
                         break
                     assert monotonic() < deadline, (
-                        "Both approval UPDATEs must overlap behind the row lock; "
+                        "Both action UPDATEs must overlap behind the row lock; "
                         f"observed waiting PIDs: {waiting_pids}; "
                         f"requests finished: {first.done()}, {second.done()}"
                     )
@@ -682,15 +710,33 @@ def test_concurrent_approvals_only_one_succeeds(
 
     assert sorted(status) == [200, 409]
 
+    winner_action, winner_actor, winner_outcome = (
+        (first_action, "actor-one", first_outcome)
+        if status[0] == 200
+        else (second_action, "actor-two", second_outcome)
+    )
+    expected_status = {
+        "approve": TicketStatus.APPROVED,
+        "reject": TicketStatus.REJECTED,
+        "cancel": TicketStatus.CANCELLED,
+        "close": TicketStatus.CLOSED,
+    }[winner_action]
+
     with create_session_factory(db_engine)() as session:
         stored = session.get(Ticket, ticket_id)
 
         assert stored is not None
-        assert stored.status == TicketStatus.APPROVED
-        assert stored.outcome is None
-        assert len(stored.events) == 2
-        assert stored.events[0].event_type == TicketEventType.CREATED
+        assert stored.status == expected_status
+        assert stored.outcome == winner_outcome
+        assert stored.environment == ticket.environment
+        assert len(stored.events) == len(ticket.events) + 1
+        assert [TicketEventRead.model_validate(e) for e in stored.events[:-1]] == (
+            ticket.events
+        )
 
-        approval = stored.events[1]
-        assert approval.event_type == TicketEventType.APPROVED
-        assert approval.actor in {"reviewer-one", "reviewer-two"}
+        event = stored.events[-1]
+        assert event.event_type == TicketEventType(expected_status.value)
+        assert event.actor == winner_actor
+        assert event.comment == f"Requested by {winner_actor}."
+        assert event.outcome == winner_outcome
+        assert event.system_message == f"Ticket {expected_status.value}."
