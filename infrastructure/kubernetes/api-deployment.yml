@@ -19,6 +19,11 @@ spec:
           ports:
             - containerPort: 8000
           env:
+            # This manifest targets the local Docker Desktop cluster.
+            - name: APP_ENVIRONMENT
+              value: local
+            - name: APP_RUNTIME
+              value: kubernetes
             - name: DB_HOST
               value: postgres
             - name: DB_PORT

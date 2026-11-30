@@ -39,6 +39,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "title": app.title,
             "version": app.version,
             "status": "OK",
+            "environment": settings.app_environment,
+            "runtime": settings.app_runtime,
         }
 
     return app

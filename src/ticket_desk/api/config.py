@@ -1,4 +1,5 @@
 from importlib.metadata import version
+from typing import Literal
 
 from pydantic import Field, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -13,6 +14,8 @@ class Settings(BaseSettings):
     # App settings
     app_title: str = "Ticket Desk API"
     app_version: str = version("ticket-desk")
+    app_environment: Literal["local", "development", "staging", "production"] = "local"
+    app_runtime: Literal["local", "docker", "kubernetes"] = "local"
 
     # Database settings
     db_host: str
