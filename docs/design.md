@@ -4,6 +4,12 @@ This is the planned design for the initial version. It separates agreed behavior
 
 ## Architecture
 
+The backend lives in `src/ticket_desk/api/`, within the `ticket_desk` Python
+package. Its tests and database fixtures live in `tests/api/`, including the
+disposable database Compose file. Alembic remains in the root `migrations/`
+directory and imports the API's models and configuration. The Uvicorn factory
+entry point is `ticket_desk.api.main:create_app`.
+
 ```text
 Consuming application ---- create / poll / close ----> Ticket-desk API
 Approval caller --------- approve / reject ----------> Ticket-desk API
@@ -24,7 +30,7 @@ The `app` service builds from the Dockerfile and runs Uvicorn on container port 
 
 Configuration, models, engine/session factories, application lifespan, the initial migration, creation/retrieval endpoints, schemas, and PostgreSQL model/API integration tests are implemented. All lifecycle endpoints are implemented for sequential requests. Listing with status/environment filtering and pagination is implemented. Approval uses a conditional update; concurrency protection for the other transitions remains outstanding. See the [README](../README.md) for running and testing instructions.
 
-The Dockerfile uses Python 3.14 slim, installs uv through pip, copies source, and installs locked dependencies without the dev group. The app runs from `/app/.venv` with no source bind mount or reload. `.dockerignore` excludes `.env`, `.venv`, `.git`, `.tmp`, and caches. Migrations run explicitly through `docker compose exec app alembic upgrade head`. The app currently has no container health check; `/health` is an API-only check.
+The Dockerfile uses Python 3.14 slim, installs uv through pip, copies only the API package, package metadata/lockfile, README, and Alembic files, and installs locked dependencies without the dev group. The app runs from `/app/.venv` with no source bind mount or reload. `.dockerignore` excludes `.env`, `.venv`, `.git`, `.tmp`, and caches. Migrations run explicitly through `docker compose exec app alembic upgrade head`. The app currently has no container health check; `/health` is an API-only check.
 
 Recommended code boundaries are HTTP request/response handling, workflow rules, and persistence. These boundaries should remain small; the exact module layout is still to be chosen.
 
@@ -178,7 +184,7 @@ Test allowed transitions, invalid transitions, outcome requirements, and field n
 
 ### Integration tests
 
-The implemented connection test uses a session-scoped Compose fixture, `tests/compose.test.yml`, and the separate `ticket-desk-test` project. PostgreSQL 18 listens on host port 5433 with disposable test credentials and temporary `tmpfs` storage. The fixture waits for readiness and attempts teardown in `finally`; both subprocess calls have timeouts. The test executes `SELECT 1` and disposes of its engine. The registered `integration` marker allows unit tests to run without Docker.
+The implemented connection test uses a session-scoped Compose fixture, `tests/api/compose.test.yml`, and the separate `ticket-desk-test` project. PostgreSQL 18 listens on host port 5433 with disposable test credentials and temporary `tmpfs` storage. The fixture waits for readiness and attempts teardown in `finally`; both subprocess calls have timeouts. The test executes `SELECT 1` and disposes of its engine. The registered `integration` marker allows unit tests to run without Docker.
 
 The current persistence/API test lifecycle is:
 

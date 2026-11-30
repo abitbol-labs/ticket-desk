@@ -1,8 +1,8 @@
 import pytest
 from pydantic import ValidationError
 
-from ticket_desk.tickets.models import TicketEnvironment, TicketOutcome
-from ticket_desk.tickets.schemas import (
+from ticket_desk.api.tickets.models import TicketEnvironment, TicketOutcome
+from ticket_desk.api.tickets.schemas import (
     TicketApprove,
     TicketCancel,
     TicketClose,

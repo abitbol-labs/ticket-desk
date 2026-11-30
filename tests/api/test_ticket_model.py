@@ -3,8 +3,8 @@ from psycopg.errors import CheckViolation
 from sqlalchemy import Engine, inspect
 from sqlalchemy.exc import IntegrityError
 
-from ticket_desk.database import create_session_factory
-from ticket_desk.tickets.models import (
+from ticket_desk.api.database import create_session_factory
+from ticket_desk.api.tickets.models import (
     Ticket,
     TicketEnvironment,
     TicketOutcome,

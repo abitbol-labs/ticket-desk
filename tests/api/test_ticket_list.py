@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, delete
 from sqlalchemy.orm import Session
 
-from ticket_desk.tickets.models import (
+from ticket_desk.api.tickets.models import (
     Ticket,
     TicketEnvironment,
     TicketEvent,

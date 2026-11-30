@@ -2,8 +2,8 @@
 
 from fastapi.testclient import TestClient
 
-from ticket_desk.config import Settings
-from ticket_desk.main import create_app
+from ticket_desk.api.config import Settings
+from ticket_desk.api.main import create_app
 
 
 def test_health_returns_ok_status() -> None:

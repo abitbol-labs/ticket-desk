@@ -3,9 +3,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from ticket_desk.config import Settings
-from ticket_desk.database import create_engine, create_session_factory
-from ticket_desk.tickets.router import router as ticket_router
+from ticket_desk.api.config import Settings
+from ticket_desk.api.database import create_engine, create_session_factory
+from ticket_desk.api.tickets.router import router as ticket_router
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:

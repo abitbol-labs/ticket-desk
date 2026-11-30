@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from ticket_desk.config import Settings
+from ticket_desk.api.config import Settings
 
 
 def test_settings_loads_from_environment_variables(

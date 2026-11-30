@@ -3,8 +3,8 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-from ticket_desk.config import Settings
-from ticket_desk.main import create_app
+from ticket_desk.api.config import Settings
+from ticket_desk.api.main import create_app
 
 
 def test_create_app_defers_engine_creation_until_startup() -> None:
@@ -18,8 +18,8 @@ def test_create_app_defers_engine_creation_until_startup() -> None:
     )
 
     with (
-        patch("ticket_desk.main.create_engine") as mock_create_engine,
-        patch("ticket_desk.main.create_session_factory"),
+        patch("ticket_desk.api.main.create_engine") as mock_create_engine,
+        patch("ticket_desk.api.main.create_session_factory"),
     ):
         app = create_app(settings)
 
@@ -40,8 +40,8 @@ def test_lifespan_stores_session_factory_and_disposes_engine_on_shutdown() -> No
     )
 
     with (
-        patch("ticket_desk.main.create_engine") as mock_create_engine,
-        patch("ticket_desk.main.create_session_factory") as mock_create_factory,
+        patch("ticket_desk.api.main.create_engine") as mock_create_engine,
+        patch("ticket_desk.api.main.create_session_factory") as mock_create_factory,
     ):
         engine = mock_create_engine.return_value
         session_factory = mock_create_factory.return_value
@@ -66,8 +66,8 @@ def test_lifespan_disposes_engine_when_session_factory_creation_fails() -> None:
     )
 
     with (
-        patch("ticket_desk.main.create_engine") as mock_create_engine,
-        patch("ticket_desk.main.create_session_factory") as mock_create_factory,
+        patch("ticket_desk.api.main.create_engine") as mock_create_engine,
+        patch("ticket_desk.api.main.create_session_factory") as mock_create_factory,
     ):
         engine = mock_create_engine.return_value
         mock_create_factory.side_effect = RuntimeError("Factory creation failed")

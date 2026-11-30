@@ -6,14 +6,14 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
-from ticket_desk.database import create_session_factory
-from ticket_desk.tickets.models import (
+from ticket_desk.api.database import create_session_factory
+from ticket_desk.api.tickets.models import (
     Ticket,
     TicketEventType,
     TicketOutcome,
     TicketStatus,
 )
-from ticket_desk.tickets.schemas import TicketDetail, TicketEventRead
+from ticket_desk.api.tickets.schemas import TicketDetail, TicketEventRead
 
 
 @pytest.mark.integration

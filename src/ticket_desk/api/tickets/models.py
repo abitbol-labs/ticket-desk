@@ -5,7 +5,7 @@ from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, func
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from ticket_desk.database import ModelBase
+from ticket_desk.api.database import ModelBase
 
 
 class TicketStatus(StrEnum):

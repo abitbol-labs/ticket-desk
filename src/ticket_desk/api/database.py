@@ -2,7 +2,7 @@ from sqlalchemy import URL, Engine
 from sqlalchemy import create_engine as sqla_create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-from ticket_desk.config import Settings
+from ticket_desk.api.config import Settings
 
 
 class ModelBase(DeclarativeBase): ...

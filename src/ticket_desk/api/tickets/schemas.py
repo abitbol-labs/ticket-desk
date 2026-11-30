@@ -2,7 +2,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from ticket_desk.tickets.models import (
+from ticket_desk.api.tickets.models import (
     TicketEnvironment,
     TicketEventType,
     TicketOutcome,

@@ -2,9 +2,9 @@ from logging.config import fileConfig
 
 from alembic import context
 
-from ticket_desk.config import Settings
-from ticket_desk.database import ModelBase, create_engine
-from ticket_desk.tickets import models  # noqa: F401
+from ticket_desk.api.config import Settings
+from ticket_desk.api.database import ModelBase, create_engine
+from ticket_desk.api.tickets import models  # noqa: F401
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

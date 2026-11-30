@@ -6,9 +6,9 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
-from ticket_desk.config import Settings
-from ticket_desk.database import create_engine
-from ticket_desk.main import create_app
+from ticket_desk.api.config import Settings
+from ticket_desk.api.database import create_engine
+from ticket_desk.api.main import create_app
 
 
 @pytest.fixture(scope="session")

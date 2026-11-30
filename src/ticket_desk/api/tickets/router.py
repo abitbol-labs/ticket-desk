@@ -3,14 +3,14 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query, Request
 from sqlalchemy import func, select, update
 
-from ticket_desk.tickets.models import (
+from ticket_desk.api.tickets.models import (
     Ticket,
     TicketEnvironment,
     TicketEvent,
     TicketEventType,
     TicketStatus,
 )
-from ticket_desk.tickets.schemas import (
+from ticket_desk.api.tickets.schemas import (
     TicketApprove,
     TicketCancel,
     TicketClose,

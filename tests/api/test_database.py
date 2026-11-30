@@ -1,8 +1,8 @@
 import pytest
 from sqlalchemy import text
 
-from ticket_desk.config import Settings
-from ticket_desk.database import create_engine
+from ticket_desk.api.config import Settings
+from ticket_desk.api.database import create_engine
 
 
 @pytest.mark.integration

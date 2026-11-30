@@ -48,6 +48,17 @@ The initial version has no authentication. Every action requires a caller-provid
 
 ## Local setup
 
+### Source layout
+
+The Python package remains `ticket_desk`, with the current backend under
+`src/ticket_desk/api/`. API tests, their fixtures, and the disposable PostgreSQL
+Compose file live under `tests/api/`. Alembic migrations remain in `migrations/`.
+Future integrations can be added as sibling components when needed.
+
+The application entry point is `ticket_desk.api.main:create_app`. Rebuild existing
+container images after this source-layout change. API routes and database schema
+are unchanged; this refactor requires no new migration.
+
 Prerequisites: uv, Python 3.14 or later, and Docker with the Compose plugin (for example, Docker Desktop running Linux containers). Run the following commands from the repository root. Examples use a POSIX-compatible shell, such as Bash.
 
 Install the project and its development dependencies:
@@ -66,7 +77,7 @@ Edit `.env` and choose a local development password. Keep an existing `.env` rat
 
 ### Database settings
 
-`Settings` in `src/ticket_desk/config.py` reads environment variables and the UTF-8 `.env` file in the working directory. Environment variables take precedence over the file.
+`Settings` in `src/ticket_desk/api/config.py` reads environment variables and the UTF-8 `.env` file in the working directory. Environment variables take precedence over the file.
 
 | Variable | Requirement | Local example |
 | --- | --- | --- |
@@ -84,7 +95,7 @@ Compose maps `DB_USER`, `DB_PASSWORD`, and `DB_NAME` to the image's `POSTGRES_*`
 
 `APP_TITLE` defaults to `Ticket Desk API`. `APP_VERSION` defaults to the installed `ticket-desk` package version, read through `importlib.metadata`; it can also be overridden through configuration. Update the release version in `pyproject.toml` and run `uv sync` to refresh installed package metadata.
 
-`create_app` accepts an optional `Settings` instance. When none is supplied, it loads and validates settings during application creation. Importing `ticket_desk.main` does not create the application or instantiate settings. FastAPI and the health response use the selected settings' title and version.
+`create_app` accepts an optional `Settings` instance. When none is supplied, it loads and validates settings during application creation. Importing `ticket_desk.api.main` does not create the application or instantiate settings. FastAPI and the health response use the selected settings' title and version.
 
 The application lifespan creates an engine at startup and stores a session factory in `app.state.session_factory`. It disposes of the engine at shutdown, including when session-factory creation fails. Engine creation is lazy with respect to database connections: neither startup nor `/health` executes SQL. Each ticket handler opens and closes its own session and constructs the response before closing it, so related events can be loaded.
 
@@ -117,7 +128,7 @@ docker compose logs -f app
 docker compose up -d --build app
 ```
 
-Source is copied into the image; there is no bind mount or live reload. The Dockerfile uses `python:3.14-slim`, installs uv through pip, and runs `uv sync --locked --no-dev`. `.dockerignore` excludes local environments, secrets, Git data, caches, and `.tmp` context. Host-side uv and development dependencies are needed for local development/testing, not for running this Compose setup.
+Only the API package, package metadata/lockfile, README, and Alembic files are copied into the image; there is no bind mount or live reload. The Dockerfile uses `python:3.14-slim`, installs uv through pip, and runs `uv sync --locked --no-dev`. `.dockerignore` excludes local environments, secrets, Git data, caches, and `.tmp` context. Host-side uv and development dependencies are needed for local development/testing, not for running this Compose setup.
 
 Stop and remove the containers without deleting development tickets:
 
@@ -148,7 +159,7 @@ Keep the database running and use `DB_HOST=127.0.0.1` in your local settings.
 Start the development server:
 
 ```sh
-uv run uvicorn ticket_desk.main:create_app --factory --reload
+uv run uvicorn ticket_desk.api.main:create_app --factory --reload
 ```
 
 In a second terminal, check the health endpoint:
@@ -322,28 +333,28 @@ uv run pytest -m integration -v
 
 Unit tests require neither Docker nor a running Uvicorn server:
 
-- `tests/test_health.py` passes explicit settings to the app factory, disables `.env` loading, and uses `TestClient` to check the configured health response.
-- `tests/test_config.py` checks environment and temporary `.env` loading, environment precedence, required settings, blank host/user/database names, the default port, and port validation.
-- `tests/test_lifespan.py` checks deferred engine creation, session-factory storage, and engine disposal during normal shutdown and failed startup, using mocks.
-- `tests/test_ticket_schemas.py` checks title/actor trimming and blank rejection, blank-comment normalization, optional defaults, and field-length limits, and actor/comment validation for every action schema. Closure tests also cover required outcome values.
+- `tests/api/test_health.py` passes explicit settings to the app factory, disables `.env` loading, and uses `TestClient` to check the configured health response.
+- `tests/api/test_config.py` checks environment and temporary `.env` loading, environment precedence, required settings, blank host/user/database names, the default port, and port validation.
+- `tests/api/test_lifespan.py` checks deferred engine creation, session-factory storage, and engine disposal during normal shutdown and failed startup, using mocks.
+- `tests/api/test_ticket_schemas.py` checks title/actor trimming and blank rejection, blank-comment normalization, optional defaults, and field-length limits, and actor/comment validation for every action schema. Closure tests also cover required outcome values.
 
 Dedicated tests for importing without configuration and for the factory's default-settings path remain to be added.
 
-`tests/test_database.py` is marked `integration`. It builds an engine from explicit test settings with `.env` loading disabled, executes `SELECT 1`, checks the returned integer, and disposes of the engine in `finally`.
+`tests/api/test_database.py` is marked `integration`. It builds an engine from explicit test settings with `.env` loading disabled, executes `SELECT 1`, checks the returned integer, and disposes of the engine in `finally`.
 
-The session-scoped fixture in `tests/conftest.py` uses `tests/compose.test.yml` and Compose project `ticket-desk-test`. It starts PostgreSQL 18 on `127.0.0.1:5433`, with database `test_db`, user `test_user`, and disposable password `test_password`. These values are duplicated in the test settings fixture and Compose file and must stay aligned. Test data uses `tmpfs` at `/var/lib/postgresql`, separate from the development volume.
+The session-scoped fixture in `tests/api/conftest.py` uses `tests/api/compose.test.yml` and Compose project `ticket-desk-test`. It starts PostgreSQL 18 on `127.0.0.1:5433`, with database `test_db`, user `test_user`, and disposable password `test_password`. These values are duplicated in the test settings fixture and Compose file and must stay aligned. Test data uses `tmpfs` at `/var/lib/postgresql`, separate from the development volume.
 
 Startup uses `up -d --wait --wait-timeout 60` with a 120-second subprocess timeout. Teardown attempts `down` in `finally`, including after startup or test failure, with a 30-second timeout. Docker or provisioning failures fail the integration test. The fixed project name and port assume one test run at a time.
 
-The function-scoped `client` fixture in `tests/conftest.py` creates a fresh app and TestClient per API test, including lifespan startup/shutdown. It depends on the migrated test database. Health/lifespan unit tests retain their separate setup without Docker.
+The function-scoped `client` fixture in `tests/api/conftest.py` creates a fresh app and TestClient per API test, including lifespan startup/shutdown. It depends on the migrated test database. Health/lifespan unit tests retain their separate setup without Docker.
 
 The session-scoped `db_engine` fixture applies migrations once in a blocking subprocess with explicit test database variables, creates an engine from test settings with dotenv loading disabled, and disposes of it before container teardown. Rows remain between tests in a run; tests create their own records and use returned IDs rather than depending on earlier tests.
 
-- `tests/test_ticket_model.py` verifies defaults, closed tickets requiring outcomes, open tickets rejecting an outcome, and successful persistence of both closing outcomes.
-- `tests/test_ticket_event_model.py` verifies creation-event persistence and both relationship directions, the event/outcome constraint, and both valid closing outcomes.
-- `tests/test_ticket_api.py` uses `TestClient` and the real test database to verify POST response and independent persistence, timezone-aware creation timestamps, GET with history, and missing-ticket `404`. The GET test creates its own ticket. It also covers all four lifecycle actions, both closing outcomes, unchanged data/history on conflicts, and invalid close/reject/cancel requests. These are in-process API integration tests, not deployed-container HTTP tests.
+- `tests/api/test_ticket_model.py` verifies defaults, closed tickets requiring outcomes, open tickets rejecting an outcome, and successful persistence of both closing outcomes.
+- `tests/api/test_ticket_event_model.py` verifies creation-event persistence and both relationship directions, the event/outcome constraint, and both valid closing outcomes.
+- `tests/api/test_ticket_api.py` uses `TestClient` and the real test database to verify POST response and independent persistence, timezone-aware creation timestamps, GET with history, and missing-ticket `404`. The GET test creates its own ticket. It also covers all four lifecycle actions, both closing outcomes, unchanged data/history on conflicts, and invalid close/reject/cancel requests. These are in-process API integration tests, not deployed-container HTTP tests.
 
-`tests/test_ticket_list.py` covers defaults, all status filters, total counts, page boundaries, empty results, timestamp/ID ordering, omitted history, and invalid query parameters. Its environment-filter test creates staging and production tickets and checks the exact production ID, one item, and `total == 1`. Its local cleanup fixture deletes events before tickets in the disposable test database only; it does not apply to tests in other modules.
+`tests/api/test_ticket_list.py` covers defaults, all status filters, total counts, page boundaries, empty results, timestamp/ID ordering, omitted history, and invalid query parameters. Its environment-filter test creates staging and production tickets and checks the exact production ID, one item, and `total == 1`. Its local cleanup fixture deletes events before tickets in the disposable test database only; it does not apply to tests in other modules.
 
 Environment persistence and preservation across lifecycle actions are asserted in existing tests. Dedicated missing/null/invalid environment tests, all-value filter parametrization, combined status/environment filters, filtered pagination, and populated-database backfill regression coverage remain to be added.
 
