@@ -111,6 +111,19 @@ Example display: `Ticket rejected. This is no longer needed.` The system supplie
 - Apply migrations before persistence/API tests. Test data must not depend on another test running first. The current suite shares a database during a run and retrieves records by their own IDs; listing tests clear the disposable test tables before and after each case for reliable list/count assertions.
 - Start the test database container once per test run and discard its temporary data afterward.
 
+## Read-only MCP integration
+
+The December 1 extension exposes `get_ticket` and `list_tickets` through MCP,
+using the existing HTTP API. Retrieval includes history; listing preserves API
+filters, ordering, pagination, and validation. Expected API/request failures must
+be reported as tool errors rather than successful ticket results. MCP must not
+bypass the API by accessing the database directly.
+
+The current transport is local Streamable HTTP. MCP creation and lifecycle tools,
+a custom agent, authentication, and shared deployment are not implemented. The
+original backend scope below remains unchanged. See the README for current setup
+and the design document for verification limits and remaining MCP work.
+
 ## Outside the initial scope
 
 - Authentication, verified identities, and authorization roles

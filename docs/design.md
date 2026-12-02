@@ -1,6 +1,6 @@
 # Design
 
-This is the planned design for the initial version. It separates agreed behavior from implementation recommendations and open decisions. See [Requirements](requirements.md) for the behavioral contract.
+This document records the implemented experimental backend and MCP design. It separates agreed behavior from implementation recommendations and open decisions. See [Requirements](requirements.md) for the behavioral contract.
 
 ## Architecture
 
@@ -32,7 +32,7 @@ Configuration, models, engine/session factories, application lifespan, the initi
 
 The Dockerfile uses Python 3.14 slim, installs uv through pip, copies only the API package, package metadata/lockfile, README, and Alembic files, and installs locked dependencies without the dev group. The app runs from `/app/.venv` with no source bind mount or reload. `.dockerignore` excludes `.env`, `.venv`, `.git`, `.tmp`, and caches. Migrations run explicitly through `docker compose exec app alembic upgrade head`. The app currently has no container health check; `/health` is an API-only check.
 
-Recommended code boundaries are HTTP request/response handling, workflow rules, and persistence. These boundaries should remain small; the exact module layout is still to be chosen.
+HTTP request/response handling and lifecycle transactions currently live in the ticket router, with separate schema and model modules. Additional service/repository abstractions remain optional.
 
 Current modules are `config.py` for settings, `database.py` for `ModelBase` and engine/session factories, `tickets/models.py` for persistence models/enums, `tickets/schemas.py` for request/response models, and `tickets/router.py` for synchronous creation, retrieval, and lifecycle handlers. Configuration reads `DB_*` variables and a local `.env`; the port defaults to 5432 and is constrained to 1–65535. No separate service/repository layer is needed for the current small implementation.
 
@@ -63,6 +63,64 @@ The API imports `DB_USER`, `DB_PASSWORD`, and `DB_NAME` from the separately crea
 PostgreSQL mounts the `postgres-data` PVC at `/var/lib/postgresql`. The claim requests 1 GiB with ReadWriteOnce and uses the cluster's default StorageClass. The verified Docker Desktop class was `hostpath`, with reclaim policy Delete. PostgreSQL uses Recreate for Deployment updates; the API retains the default rolling update strategy, which can temporarily exceed one Pod during a rollout. This is a local single-instance database setup, without replication or backups.
 
 Migrations run explicitly through `kubectl exec` in the API container. Neither Deployment has readiness or liveness probes, and API startup and `/health` do not check the database. The user confirmed migration execution and the create/approve/close/retrieve workflow on November 28, 2026. Persistence across PostgreSQL Pod replacement remains to be verified. The Kubernetes database is separate from Compose and automated-test storage.
+
+## MCP component
+
+`src/ticket_desk/mcp/server.py` creates `MCPServer("Ticket Desk")` using the
+official `mcp` SDK (installed version 2.3.0; dependency `mcp[cli]>=2.3.0`).
+`httpx2` is now a runtime dependency. Both tool functions are synchronous and
+return the HTTP API's JSON as `dict[str, Any]`. They open and close an HTTP client
+per call. The MCP component imports no API persistence models and performs no
+SQL; the API remains the owner of ticket behavior.
+
+```text
+Codex or another MCP client
+          | Streamable HTTP, localhost:8002/mcp
+          v
+Ticket Desk MCP server
+          | HTTP, localhost:8000
+          v
+Ticket Desk API -> PostgreSQL
+```
+
+`get_ticket(ticket_id: int)` requests `/tickets/{ticket_id}` and returns full
+history. `list_tickets(status: str | None = None, environment: str | None = None,
+limit: int = 20, offset: int = 0)` requests `/tickets` and returns the pagination
+envelope without event history. Status/environment are currently strings rather
+than MCP schema enums; the API enforces their allowed values and pagination
+bounds. Query parameters use `params=` and explicit `is not None` checks, ensuring
+empty or delimiter-containing filter values reach API validation unchanged.
+
+Both tools call `raise_for_status()`. Expected failures become SDK `ToolError`
+instances with explicit exception chaining: `get_ticket` distinguishes 404;
+other HTTP errors report their status; timeouts and request failures have separate
+messages. Timeout handling precedes the broader request-error handler. Unexpected
+exceptions retain the SDK's generic failure behavior. There are no write tools,
+custom agent, PydanticAI dependency, or agent evaluation suite yet.
+
+The current startup selects Streamable HTTP on `127.0.0.1:8002`; the API URL and
+10-second HTTP timeout are hardcoded. Stdio was verified before this switch and
+remains a commented alternative. There is no runtime transport selector, shared
+client lifecycle, MCP deployment manifest, or MCP configuration model. The API
+Dockerfile excludes MCP source. See the [README](../README.md#run-the-mcp-server)
+for local startup and Codex registration.
+
+December 1 verification used real stdio/HTTP MCP connections for `get_ticket`,
+and a Python client over Streamable HTTP for both tools. Retrieval matched live
+API data including history. Listing checks covered defaults, individual/combined
+filters, pagination, empty pages, invalid status/limit, empty status, and an
+ampersand-containing environment. A list-then-detail workflow also passed.
+In-process MCP checks with simulated HTTP verified `get_ticket` success, 404,
+timeout, connection failure, and 500 handling. Native Codex called `get_ticket`
+successfully, but later session tool availability was intermittent; native Codex
+list-then-detail remains unverified. No development ticket data was changed.
+
+These checks are ad hoc, not committed regression tests. Ruff lint/format passed
+for the two MCP files after the listing fix; the earlier get-only implementation
+also passed mypy. The full backend suite and image verification were not rerun
+following MCP dependency changes. Next work is focused MCP regression coverage,
+configurable API connection settings, and stable native client verification.
+Creation tools and an agent workflow follow only after defining action boundaries.
 
 ## Data model
 
@@ -212,7 +270,7 @@ change was necessary. These listeners assume the suite's existing serial executi
 
 The parameterized lifecycle concurrency test locks the target ticket with SELECT FOR UPDATE in a separate transaction before starting two HTTP requests through TestClient. An autocommit observer polls pg_stat_activity and recursively follows pg_blocking_pids from the locking connection. Following the blocking chain accounts for one request waiting behind the other. The test releases the row only after observing two waiting ticket UPDATEs, guaranteeing database overlap rather than merely simultaneous request starts. PostgreSQL documents both direct lock blockers and wait-queue blockers in [pg_blocking_pids](https://www.postgresql.org/docs/18/functions-info.html).
 
-Polling has a ten-second deadline and a short interval; each observation uses a fresh transaction snapshot. The lock transaction is nested inside the thread executor, so timeout/assertion failure releases the lock before executor shutdown waits for requests. Nine cases cover approve/approve, approve/reject, approve/cancel, reject/reject, reject/cancel, cancel/cancel, and close/close with success/success, failure/failure, and success/failure outcomes. The test expects one 200 and one 409, then checks the winner's status/outcome, retained environment and prior history, and exactly one new event with the winning actor, comment, system message, and outcome. Before implementing the new handlers, all eight additional cases reproduced duplicate successes. After the fixes, the full suite passed 186 tests; Ruff lint/format and mypy also passed. Event-insertion failure coverage is now complete; final workflow verification remains.
+Polling has a ten-second deadline and a short interval; each observation uses a fresh transaction snapshot. The lock transaction is nested inside the thread executor, so timeout/assertion failure releases the lock before executor shutdown waits for requests. Nine cases cover approve/approve, approve/reject, approve/cancel, reject/reject, reject/cancel, cancel/cancel, and close/close with success/success, failure/failure, and success/failure outcomes. The test expects one 200 and one 409, then checks the winner's status/outcome, retained environment and prior history, and exactly one new event with the winning actor, comment, system message, and outcome. Before implementing the new handlers, all eight additional cases reproduced duplicate successes. After the fixes, the full suite passed 186 tests; Ruff lint/format and mypy also passed. Event-insertion failure coverage and the subsequent final workflow verification are complete; see the November 30 results above.
 
 Current coverage includes health, configuration, lifespan, creation-schema validation, PostgreSQL connectivity, ticket/event persistence and relationships, representative invalid outcome checks, both valid closing outcomes, and create/get plus all lifecycle API integration tests including missing-ticket handling, conflicts, and selected invalid requests. API tests use TestClient with explicit test settings and real PostgreSQL, not a deployed HTTP server. The POST test compares response IDs/values/timestamps with independently queried records and checks timestamp awareness and a two-second-tolerance request window.
 

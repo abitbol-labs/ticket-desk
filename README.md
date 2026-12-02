@@ -18,6 +18,11 @@ Ticket creation and retrieval with history are implemented and tested against Po
 
 Its scope is deliberately small: provide a standalone integration target for ticket creation, approval, and completion tracking.
 
+As of December 1, 2026, a local, read-only MCP server exposes ticket listing and
+retrieval through the existing HTTP API. It uses the official Python MCP SDK
+and Streamable HTTP. Live MCP checks passed; dedicated automated MCP tests and
+configurable connection settings are next. See [Run the MCP server](#run-the-mcp-server).
+
 ## Initial scope
 
 - Create tickets with immutable titles and descriptions.
@@ -59,7 +64,8 @@ The initial version has no authentication. Every action requires a caller-provid
 The Python package remains `ticket_desk`, with the current backend under
 `src/ticket_desk/api/`. API tests, their fixtures, and the disposable PostgreSQL
 Compose file live under `tests/api/`. Alembic migrations remain in `migrations/`.
-Future integrations can be added as sibling components when needed.
+The MCP component lives alongside the API in `src/ticket_desk/mcp/`. Dedicated
+MCP tests have not yet been added.
 
 The application entry point is `ticket_desk.api.main:create_app`. Rebuild existing
 container images after this source-layout change. API routes and database schema
@@ -209,6 +215,69 @@ Expect HTTP `200` and this JSON body:
 Interactive API documentation is available at <http://127.0.0.1:8000/docs>. Stop the server with `Ctrl+C`.
 
 The example assumes the default title, installed version `0.1.0`, and a direct local run with default app settings. Compose reports `runtime: "docker"`; the local Kubernetes manifest configures `runtime: "kubernetes"`. The current health endpoint checks that the API can respond; it does not check database connectivity or verify the configured deployment labels. PostgreSQL is not needed to run this endpoint, but the default application factory still requires valid database settings at startup.
+
+## Run the MCP server
+
+The experimental MCP component provides two read-only tools:
+
+| Tool | Inputs | Result |
+| --- | --- | --- |
+| `get_ticket` | Required integer `ticket_id` | Ticket details with full event history |
+| `list_tickets` | Optional `status`, `environment`, `limit=20`, `offset=0` | `items`, matching `total`, `limit`, `offset`; items omit history |
+
+Listing uses the API's newest-first order and combines filters with AND. The API
+validates status/environment values, limit 1-100, and nonnegative offset. Only
+`None` filters are omitted; supplied values are encoded using the HTTP client's
+`params` argument. Use `get_ticket` to inspect a listed ticket's history.
+
+With dependencies installed (`uv sync`), start the API/database using the earlier
+Compose instructions and apply migrations. In a separate terminal at the repository
+root, run:
+
+```sh
+uv run python -m ticket_desk.mcp.server
+```
+
+Keep this process running. The MCP endpoint is `http://127.0.0.1:8002/mcp`; the
+server calls the API at `http://127.0.0.1:8000` with a 10-second HTTP client timeout.
+These addresses and the timeout are currently hardcoded. Restart the MCP process
+after code changes; there is no automatic reload. The active entry point uses
+Streamable HTTP. Stdio was verified earlier, but is now only a commented startup
+alternative, not a command-line transport option.
+
+To register the endpoint with a locally installed Codex CLI:
+
+```sh
+codex mcp add ticket-desk --url http://127.0.0.1:8002/mcp
+codex mcp get ticket-desk
+```
+
+If `codex` is not on PATH, invoke the executable by its full installation path,
+or use the Codex extension's MCP server settings to add the same URL. For the
+VS Code extension, check that the server is enabled, restart the extension after
+registration, and start a new conversation if the tool catalog has not refreshed.
+Registration alone does not prove the current conversation can call the tools.
+
+Try: "List tickets using Ticket Desk, then retrieve the first ticket's history."
+An MCP client must discover both tools and call them to verify the full workflow.
+
+Expected HTTP failures become MCP tool errors: missing ticket, HTTP status code,
+timeout, or inability to reach the API. The SDK may prefix these messages with
+`Error executing tool <name>`. The server exposes no creation or lifecycle tools
+and does not access PostgreSQL directly.
+
+The current Dockerfile copies only the API component; Compose and Kubernetes do
+not deploy the MCP server. Run MCP on the host for now. Authentication and shared
+network deployment are not implemented.
+
+On December 1, live Python MCP clients verified ticket retrieval, missing-ticket
+handling, listing filters/pagination, invalid parameters, and the list-then-detail
+workflow over Streamable HTTP against the running development API. Simulated
+HTTP responses/failures separately verified `get_ticket` timeout, connection, and
+HTTP 500 handling. Native Codex successfully called `get_ticket` once; subsequent
+tool availability varied across session refreshes. The combined workflow has not
+yet been verified through native Codex tools. These were ad hoc checks, not a
+committed automated MCP suite; the November 30 backend results predate MCP.
 
 ## Create and retrieve tickets
 
@@ -407,11 +476,14 @@ On Windows, `scripts\py_validate.cmd` checks lint, formatting, and types, then r
 ## Next implementation steps
 
 Conditional updates, deterministic contention tests, event-insert rollback coverage,
-and final container workflow verification are complete. The next phase is a minimal
-MCP server calling the HTTP API, followed by a narrow agent workflow and evaluations.
-Extra model/migration edge-case coverage remains deferred.
+and final backend container workflow verification are complete. The read-only MCP
+server now calls the HTTP API for listing and retrieval. Next are dedicated MCP
+regression tests, configurable API connection settings, and native Codex
+verification of both tools together. Creation tools and a narrow agent workflow
+with evaluations follow after defining action/approval boundaries. Extra
+model/migration edge-case coverage remains deferred.
 
-Final container verification used a separate Compose project with temporary database
+The November 30 backend container verification used a separate Compose project with temporary database
 storage and an ephemeral localhost API port. It covered fresh migrations to
 `f72c8e90d1ac`, health metadata, Swagger/OpenAPI, creation and retrieval in all four
 environments, approval and both closure outcomes, rejection/cancellation, unchanged
