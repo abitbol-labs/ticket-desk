@@ -115,11 +115,22 @@ timeout, connection failure, and 500 handling. Native Codex called `get_ticket`
 successfully, but later session tool availability was intermittent; native Codex
 list-then-detail remains unverified. No development ticket data was changed.
 
-These checks are ad hoc, not committed regression tests. Ruff lint/format passed
-for the two MCP files after the listing fix; the earlier get-only implementation
-also passed mypy. The full backend suite and image verification were not rerun
-following MCP dependency changes. Next work is focused MCP regression coverage,
-configurable API connection settings, and stable native client verification.
+Those December 1 checks were ad hoc. On December 8, 13 automated tests in
+`tests/mcp/test_server.py` passed, along with focused Ruff lint/format checks.
+They use the SDK's in-memory `Client(mcp)` and mocked outbound HTTP responses or
+exceptions. Coverage includes discovery, retrieval/history, 404, listing defaults
+and explicit filters/pagination, preservation of empty status and delimiters in
+environment parameters, simulated 422 responses, and timeout/connection/500
+errors for both tools. Assertions verify request arguments and MCP result content.
+Parameter forwarding is covered; actual HTTP encoding and API validation are not.
+Neither a running API nor PostgreSQL is required. `tests/mcp/conftest.py` selects
+the asyncio AnyIO backend. Test package markers distinguish the API and MCP
+conftest modules for mypy.
+
+The owner reported validation was good after fixing the duplicate-module error;
+no new full-suite count or output was captured. The last recorded fresh-image
+verification remains November 30. Next work is configurable API connection
+settings and stable native client verification.
 Creation tools and an agent workflow follow only after defining action boundaries.
 
 ## Data model

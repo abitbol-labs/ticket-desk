@@ -20,8 +20,9 @@ Its scope is deliberately small: provide a standalone integration target for tic
 
 As of December 1, 2026, a local, read-only MCP server exposes ticket listing and
 retrieval through the existing HTTP API. It uses the official Python MCP SDK
-and Streamable HTTP. Live MCP checks passed; dedicated automated MCP tests and
-configurable connection settings are next. See [Run the MCP server](#run-the-mcp-server).
+and Streamable HTTP. Live MCP checks passed. As of December 8, 13 automated MCP
+tests cover discovery, responses, parameter forwarding, and expected failures.
+Configurable connection settings are next. See [Run the MCP server](#run-the-mcp-server).
 
 ## Initial scope
 
@@ -64,8 +65,9 @@ The initial version has no authentication. Every action requires a caller-provid
 The Python package remains `ticket_desk`, with the current backend under
 `src/ticket_desk/api/`. API tests, their fixtures, and the disposable PostgreSQL
 Compose file live under `tests/api/`. Alembic migrations remain in `migrations/`.
-The MCP component lives alongside the API in `src/ticket_desk/mcp/`. Dedicated
-MCP tests have not yet been added.
+The MCP component lives alongside the API in `src/ticket_desk/mcp/`, with tests
+under `tests/mcp/`. Empty `__init__.py` files in `tests/`, `tests/api/`, and
+`tests/mcp/` give the two `conftest.py` files distinct module names for mypy.
 
 The application entry point is `ticket_desk.api.main:create_app`. Rebuild existing
 container images after this source-layout change. API routes and database schema
@@ -277,7 +279,8 @@ HTTP responses/failures separately verified `get_ticket` timeout, connection, an
 HTTP 500 handling. Native Codex successfully called `get_ticket` once; subsequent
 tool availability varied across session refreshes. The combined workflow has not
 yet been verified through native Codex tools. These were ad hoc checks, not a
-committed automated MCP suite; the November 30 backend results predate MCP.
+automated MCP suite; the November 30 backend results predate MCP. The December 8
+automated coverage described below supplements these earlier live checks.
 
 ## Create and retrieve tickets
 
@@ -413,6 +416,30 @@ The initial downgrade removes the tables before dropping their enum types. It de
 
 ## Tests and code checks
 
+### MCP tests
+
+Run the focused suite without Docker or a running API:
+
+```sh
+uv run pytest tests/mcp -q
+```
+
+As of December 8, 2026, all 13 MCP tests passed, along with Ruff lint and format
+checks for the test file. The project owner subsequently reported validation was
+good after resolving mypy's duplicate `conftest` module error with test package
+markers; no new full-suite count or output is recorded here.
+
+The tests use `mcp.client.Client(mcp)` in memory, AnyIO with the asyncio backend,
+and a mocked outbound `httpx2.Client`. They cover tool discovery; retrieval with
+history; missing tickets; listing defaults and explicit filters/pagination; empty
+status and delimiter-containing environment values; and timeout, connection, and
+HTTP 500 errors for both tools. Listing validation failures are simulated as 422
+responses. Assertions check request arguments and MCP results, including error
+messages. These tests do not exercise live HTTP transport, actual query encoding,
+API validation/filtering, or PostgreSQL.
+
+### Backend tests and project validation
+
 Verified November 28, 2026: 178 tests passed against the disposable test database; Ruff lint/format and mypy passed. This is a snapshot of the environment-feature review, not a guarantee for later changes.
 
 Run the full test suite with Docker running and host port 5433 available:
@@ -477,8 +504,8 @@ On Windows, `scripts\py_validate.cmd` checks lint, formatting, and types, then r
 
 Conditional updates, deterministic contention tests, event-insert rollback coverage,
 and final backend container workflow verification are complete. The read-only MCP
-server now calls the HTTP API for listing and retrieval. Next are dedicated MCP
-regression tests, configurable API connection settings, and native Codex
+server now calls the HTTP API for listing and retrieval, with 13 focused automated
+tests. Next are configurable API connection settings and native Codex
 verification of both tools together. Creation tools and a narrow agent workflow
 with evaluations follow after defining action/approval boundaries. Extra
 model/migration edge-case coverage remains deferred.
