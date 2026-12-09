@@ -25,7 +25,7 @@ uv run python -m ticket_desk.mcp.server
 
 Keep this process running. The MCP endpoint is `http://127.0.0.1:8002/mcp`; the
 server calls the API at `http://127.0.0.1:8000` with a 10-second HTTP client timeout.
-These addresses and the timeout are currently hardcoded. Restart the MCP process
+The MCP listen address is fixed; the API URL and timeout have configurable defaults. Restart the MCP process
 after code changes; there is no automatic reload. The active entry point uses
 Streamable HTTP. Stdio was verified earlier, but is now only a commented startup
 alternative, not a command-line transport option.
@@ -65,8 +65,31 @@ yet been verified through native Codex tools. These were ad hoc checks, not an
 automated MCP suite; the November 30 backend results predate MCP. The December 8
 automated coverage in [Testing](testing.md#mcp-tests) supplements these earlier live checks.
 
+## API connection settings
+
+`src/ticket_desk/mcp/config.py` loads the existing UTF-8 `.env` file from the
+working directory with an `MCP_` prefix. Environment variables override the file.
+Both MCP and API settings ignore unrelated dotenv entries so they can share it.
+
+| Variable | Default | Validation |
+| --- | --- | --- |
+| `MCP_API_BASE_URL` | `http://127.0.0.1:8000` | HTTP or HTTPS URL |
+| `MCP_API_TIMEOUT` | `10.0` seconds | Positive, finite number |
+
+For example, set `MCP_API_BASE_URL=http://127.0.0.1:8001` to target the Kubernetes
+port-forward. Restart MCP after changing settings. These optional entries have
+not yet been added to `.env.example`.
+
+`create_server(settings=None)` loads settings once when creating a server unless
+explicit settings are supplied. Both registered tools use the selected URL and
+timeout. Importing the server module does not create a server or load settings.
+Tests now create a fresh server through a fixture with dotenv loading disabled;
+process environment variables can still affect that fixture.
+
 ## Next steps
 
-Make API connection settings configurable, then verify native Codex discovery and
+Finish configuration regression tests and environment isolation, update the
+configuration template, and resolve the remaining Ruff formatting/import findings.
+Then verify native Codex discovery and
 the list-then-detail workflow together. Creation and lifecycle tools are separate
 extensions requiring defined action and approval boundaries.

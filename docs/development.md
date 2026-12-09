@@ -37,7 +37,7 @@ Edit `.env` and choose a local development password. Keep an existing `.env` rat
 
 ### Database settings
 
-`Settings` in `src/ticket_desk/api/config.py` reads environment variables and the UTF-8 `.env` file in the working directory. Environment variables take precedence over the file.
+`Settings` in `src/ticket_desk/api/config.py` reads environment variables and the UTF-8 `.env` file in the working directory. Environment variables take precedence over the file. Unrelated dotenv entries are ignored, allowing the API and [MCP settings](mcp.md#api-connection-settings) to share the file.
 
 | Variable | Requirement | Local example |
 | --- | --- | --- |

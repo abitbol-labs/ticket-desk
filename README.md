@@ -65,7 +65,7 @@ The endpoint is `http://127.0.0.1:8002/mcp`. See the [MCP guide](docs/mcp.md) fo
 
 The experimental v0.1 backend and basic read-only MCP implementation are complete. Automated tests cover API workflows, competing transitions, transaction rollback, and MCP behavior. See [testing and verification](docs/testing.md) for commands, dated results, and coverage limits.
 
-There is no authentication: actor labels are supplied by callers and are not verified. MCP connection settings are currently hardcoded, and native Codex verification of the combined list-then-detail workflow remains open. This is a local integration project, not a production-ready service or a published release.
+There is no authentication: actor labels are supplied by callers and are not verified. MCP API connection settings are configurable; dedicated configuration tests and native Codex verification of the combined list-then-detail workflow remains open. This is a local integration project, not a production-ready service or a published release.
 
 ## Documentation
 

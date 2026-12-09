@@ -66,7 +66,8 @@ Migrations run explicitly through `kubectl exec` in the API container. Neither D
 
 ## MCP component
 
-`src/ticket_desk/mcp/server.py` creates `MCPServer("Ticket Desk")` using the
+`src/ticket_desk/mcp/server.py` exposes `create_server(settings=None)`, which
+creates `MCPServer("Ticket Desk")` using the
 official `mcp` SDK (installed version 2.3.0; dependency `mcp[cli]>=2.3.0`).
 `httpx2` is now a runtime dependency. Both tool functions are synchronous and
 return the HTTP API's JSON as `dict[str, Any]`. They open and close an HTTP client
@@ -98,10 +99,13 @@ messages. Timeout handling precedes the broader request-error handler. Unexpecte
 exceptions retain the SDK's generic failure behavior. There are no write tools,
 custom agent, PydanticAI dependency, or agent evaluation suite yet.
 
-The current startup selects Streamable HTTP on `127.0.0.1:8002`; the API URL and
-10-second HTTP timeout are hardcoded. Stdio was verified before this switch and
+The current startup selects Streamable HTTP on `127.0.0.1:8002`. The API URL and
+timeout come from a separate Pydantic settings model; defaults remain localhost
+port 8000 and 10 seconds. The factory registers both tools as closures over its
+selected settings and accepts explicit settings for tests. Stdio was verified before this switch and
 remains a commented alternative. There is no runtime transport selector, shared
-client lifecycle, MCP deployment manifest, or MCP configuration model. The API
+client lifecycle or MCP deployment manifest. See [MCP settings](mcp.md#api-connection-settings)
+for the shared dotenv configuration and validation. The API
 Dockerfile excludes MCP source. See the [MCP guide](mcp.md)
 for local startup and Codex registration.
 

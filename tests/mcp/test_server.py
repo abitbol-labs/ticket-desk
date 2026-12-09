@@ -5,11 +5,17 @@ import pytest
 from mcp.client import Client
 from mcp.types import TextContent
 
-from ticket_desk.mcp.server import mcp
+from ticket_desk.mcp.config import Settings
+from ticket_desk.mcp.server import create_server
+
+
+@pytest.fixture
+def mcp():
+    return create_server(Settings(_env_file=None)) # pyright: ignore[reportCallIssue]
 
 
 @pytest.mark.anyio
-async def test_server_exposes_ticket_tools() -> None:
+async def test_server_exposes_ticket_tools(mcp) -> None:
     """Tool discovery."""
     async with Client(mcp) as client:
         tools = await client.list_tools()
@@ -20,7 +26,7 @@ async def test_server_exposes_ticket_tools() -> None:
 
 
 @pytest.mark.anyio
-async def test_get_ticket_returns_ticket_with_history() -> None:
+async def test_get_ticket_returns_ticket_with_history(mcp) -> None:
     """Ticket retrieval with history."""
     expected_ticket = {
         "id": 11,
@@ -62,7 +68,7 @@ async def test_get_ticket_returns_ticket_with_history() -> None:
 
 
 @pytest.mark.anyio
-async def test_get_ticket_returns_error_when_ticket_not_found() -> None:
+async def test_get_ticket_returns_error_when_ticket_not_found(mcp) -> None:
     response = httpx2.Response(
         status_code=404,
         json={"detail": "Ticket not found."},
@@ -91,7 +97,7 @@ async def test_get_ticket_returns_error_when_ticket_not_found() -> None:
 
 
 @pytest.mark.anyio
-async def test_get_ticket_returns_error_when_api_times_out() -> None:
+async def test_get_ticket_returns_error_when_api_times_out(mcp) -> None:
     with patch("ticket_desk.mcp.server.httpx2.Client") as client_class:
         http_client = client_class.return_value.__enter__.return_value
         http_client.get.side_effect = httpx2.ReadTimeout(
@@ -113,7 +119,7 @@ async def test_get_ticket_returns_error_when_api_times_out() -> None:
 
 
 @pytest.mark.anyio
-async def test_get_ticket_returns_error_when_api_is_unreachable() -> None:
+async def test_get_ticket_returns_error_when_api_is_unreachable(mcp) -> None:
     with patch("ticket_desk.mcp.server.httpx2.Client") as client_class:
         http_client = client_class.return_value.__enter__.return_value
         http_client.get.side_effect = httpx2.ConnectError(
@@ -135,7 +141,7 @@ async def test_get_ticket_returns_error_when_api_is_unreachable() -> None:
 
 
 @pytest.mark.anyio
-async def test_get_ticket_returns_error_when_api_returns_500() -> None:
+async def test_get_ticket_returns_error_when_api_returns_500(mcp) -> None:
     response = httpx2.Response(
         status_code=500,
         json={"detail": "Internal Server Error"},
@@ -164,7 +170,7 @@ async def test_get_ticket_returns_error_when_api_returns_500() -> None:
 
 
 @pytest.mark.anyio
-async def test_list_tickets_uses_default_pagination() -> None:
+async def test_list_tickets_uses_default_pagination(mcp) -> None:
     expected_result = {
         "items": [
             {
@@ -208,7 +214,7 @@ async def test_list_tickets_uses_default_pagination() -> None:
 
 
 @pytest.mark.anyio
-async def test_list_tickets_passes_filters_and_pagination() -> None:
+async def test_list_tickets_passes_filters_and_pagination(mcp) -> None:
     expected_result = {
         "items": [],
         "total": 3,
@@ -255,7 +261,7 @@ async def test_list_tickets_passes_filters_and_pagination() -> None:
 
 
 @pytest.mark.anyio
-async def test_list_tickets_preserves_empty_status() -> None:
+async def test_list_tickets_preserves_empty_status(mcp) -> None:
     response = httpx2.Response(
         status_code=422,
         json={"detail": "Invalid status"},
@@ -287,7 +293,7 @@ async def test_list_tickets_preserves_empty_status() -> None:
 
 
 @pytest.mark.anyio
-async def test_list_tickets_preserves_delimiters_in_environment() -> None:
+async def test_list_tickets_preserves_delimiters_in_environment(mcp) -> None:
     response = httpx2.Response(
         status_code=422,
         json={"detail": "Invalid environment"},
@@ -323,7 +329,7 @@ async def test_list_tickets_preserves_delimiters_in_environment() -> None:
 
 
 @pytest.mark.anyio
-async def test_list_tickets_returns_error_when_api_times_out() -> None:
+async def test_list_tickets_returns_error_when_api_times_out(mcp) -> None:
     with patch("ticket_desk.mcp.server.httpx2.Client") as client_class:
         http_client = client_class.return_value.__enter__.return_value
         http_client.get.side_effect = httpx2.ReadTimeout("Simulated timeout")
@@ -343,7 +349,7 @@ async def test_list_tickets_returns_error_when_api_times_out() -> None:
 
 
 @pytest.mark.anyio
-async def test_list_tickets_returns_error_when_api_is_unreachable() -> None:
+async def test_list_tickets_returns_error_when_api_is_unreachable(mcp) -> None:
     with patch("ticket_desk.mcp.server.httpx2.Client") as client_class:
         http_client = client_class.return_value.__enter__.return_value
         http_client.get.side_effect = httpx2.ConnectError(
@@ -365,7 +371,7 @@ async def test_list_tickets_returns_error_when_api_is_unreachable() -> None:
 
 
 @pytest.mark.anyio
-async def test_list_tickets_returns_error_when_api_returns_500() -> None:
+async def test_list_tickets_returns_error_when_api_returns_500(mcp) -> None:
     response = httpx2.Response(
         status_code=500,
         json={"detail": "Internal Server Error"},

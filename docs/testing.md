@@ -164,3 +164,18 @@ history on conflicts, filters/pagination, representative 404/422 responses, and
 retained ticket/history responses after API restart. The verification containers
 and network were removed afterward. This was scripted HTTP verification of the
 current Dockerfile, not a Kubernetes deployment or a database-restart durability test.
+
+
+## MCP configuration checkpoint, December 8
+
+Following the server-factory refactor, all 13 existing MCP tests passed and mypy
+passed across 27 files. Ruff reported import spacing in the server and formatting
+in the server/configuration files; these findings remain pending at this checkpoint.
+The full backend suite was not rerun for this refactor.
+
+Ad hoc checks passed for settings defaults, HTTP URL validation, positive finite
+timeouts, shared temporary dotenv loading by both API and MCP settings, and
+process-environment precedence. These checks did not read the development `.env`.
+Dedicated regression tests for those behaviors and assertions that custom settings
+reach both tools' HTTP client constructors remain to be written. The server test
+fixture disables dotenv loading but still needs process-environment isolation.
