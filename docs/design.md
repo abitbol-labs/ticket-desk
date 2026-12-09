@@ -28,7 +28,7 @@ Use synchronous FastAPI handlers for database operations and synchronous SQLAlch
 
 The `app` service builds from the Dockerfile and runs Uvicorn on container port 8000, published at `127.0.0.1:8000`. It connects to `db:5432` using explicit Compose environment variables and waits for the database health check. Local Uvicorn remains an alternative. Docker Compose runs PostgreSQL 18 as the `db` service, exposing port 5432 on `127.0.0.1`. A named `pgdata` volume is mounted at `/var/lib/postgresql` to preserve development data. The selected Python driver is Psycopg 3, installed with the `psycopg[binary]` extra.
 
-Configuration, models, engine/session factories, application lifespan, the initial migration, creation/retrieval endpoints, schemas, and PostgreSQL model/API integration tests are implemented. All lifecycle endpoints are implemented with source-status checks inside their database updates. Listing with status/environment filtering and pagination is implemented. All lifecycle actions use conditional updates, with deterministic tests for repeated and competing actions. See the [README](../README.md) for running and testing instructions.
+Configuration, models, engine/session factories, application lifespan, the initial migration, creation/retrieval endpoints, schemas, and PostgreSQL model/API integration tests are implemented. All lifecycle endpoints are implemented with source-status checks inside their database updates. Listing with status/environment filtering and pagination is implemented. All lifecycle actions use conditional updates, with deterministic tests for repeated and competing actions. See the [Development](development.md) and [Testing](testing.md) for running and testing instructions.
 
 The Dockerfile uses Python 3.14 slim, installs uv through pip, copies only the API package, package metadata/lockfile, README, and Alembic files, and installs locked dependencies without the dev group. The app runs from `/app/.venv` with no source bind mount or reload. `.dockerignore` excludes `.env`, `.venv`, `.git`, `.tmp`, and caches. Migrations run explicitly through `docker compose exec app alembic upgrade head`. The app currently has no container health check; `/health` is an API-only check.
 
@@ -102,36 +102,11 @@ The current startup selects Streamable HTTP on `127.0.0.1:8002`; the API URL and
 10-second HTTP timeout are hardcoded. Stdio was verified before this switch and
 remains a commented alternative. There is no runtime transport selector, shared
 client lifecycle, MCP deployment manifest, or MCP configuration model. The API
-Dockerfile excludes MCP source. See the [README](../README.md#run-the-mcp-server)
+Dockerfile excludes MCP source. See the [MCP guide](mcp.md)
 for local startup and Codex registration.
 
-December 1 verification used real stdio/HTTP MCP connections for `get_ticket`,
-and a Python client over Streamable HTTP for both tools. Retrieval matched live
-API data including history. Listing checks covered defaults, individual/combined
-filters, pagination, empty pages, invalid status/limit, empty status, and an
-ampersand-containing environment. A list-then-detail workflow also passed.
-In-process MCP checks with simulated HTTP verified `get_ticket` success, 404,
-timeout, connection failure, and 500 handling. Native Codex called `get_ticket`
-successfully, but later session tool availability was intermittent; native Codex
-list-then-detail remains unverified. No development ticket data was changed.
-
-Those December 1 checks were ad hoc. On December 8, 13 automated tests in
-`tests/mcp/test_server.py` passed, along with focused Ruff lint/format checks.
-They use the SDK's in-memory `Client(mcp)` and mocked outbound HTTP responses or
-exceptions. Coverage includes discovery, retrieval/history, 404, listing defaults
-and explicit filters/pagination, preservation of empty status and delimiters in
-environment parameters, simulated 422 responses, and timeout/connection/500
-errors for both tools. Assertions verify request arguments and MCP result content.
-Parameter forwarding is covered; actual HTTP encoding and API validation are not.
-Neither a running API nor PostgreSQL is required. `tests/mcp/conftest.py` selects
-the asyncio AnyIO backend. Test package markers distinguish the API and MCP
-conftest modules for mypy.
-
-The owner reported validation was good after fixing the duplicate-module error;
-no new full-suite count or output was captured. The last recorded fresh-image
-verification remains November 30. Next work is configurable API connection
-settings and stable native client verification.
-Creation tools and an agent workflow follow only after defining action boundaries.
+See the [MCP guide](mcp.md) for native-client verification status and next steps,
+and [Testing](testing.md#mcp-tests) for automated coverage and its limits.
 
 ## Data model
 
@@ -251,68 +226,9 @@ The native enums and check constraints validate each row; they do not enforce tr
 
 ## Testing
 
-Final milestone verification on November 30, 2026 passed 192 tests, Ruff lint and
-format checks (27 files), and mypy (19 files). A separate live HTTP run used the
-current Dockerfile, a fresh PostgreSQL database in temporary storage, explicit
-local/docker metadata, and an ephemeral localhost port. It verified migrations,
-health/docs/OpenAPI, all lifecycle paths including both closure outcomes,
-history preservation on conflicts, list filters/pagination, representative
-404/422 responses, and unchanged ticket/history responses after API restart.
-The disposable verification stack was removed afterward. This supplements the
-TestClient integration suite; it does not verify Kubernetes or database restart
-durability. The bounded experimental v0.1 backend milestone is complete.
-
-`tests/api/test_ticket_atomicity.py` injects a real PostgreSQL event-insert
-failure in six cases: create, approve, reject, cancel, close-success, and
-close-failure. A scoped TicketEvent before_insert listener queries the ticket
-through the request's own connection, confirming that its INSERT/UPDATE has
-already reached the database. It then sets system_message to 201 characters,
-exceeding VARCHAR(200). Tests assert SQLAlchemy DataError with PostgreSQL SQLSTATE
-22001, rather than mocking commit or failing request validation.
-
-A fresh session verifies no ticket/event remains after failed creation, or exact
-TicketDetail equality with the pre-action snapshot after a failed transition.
-This includes timestamps, outcome, immutable fields, and all prior history.
-The listener is removed in finally. Retrying through the same application then
-succeeds, and another fresh session verifies the persisted response and one new
-event. TestClient propagates the unhandled database exception; these tests do
-not introduce or assert a custom HTTP 500 response. No application or migration
-change was necessary. These listeners assume the suite's existing serial execution.
-
-The parameterized lifecycle concurrency test locks the target ticket with SELECT FOR UPDATE in a separate transaction before starting two HTTP requests through TestClient. An autocommit observer polls pg_stat_activity and recursively follows pg_blocking_pids from the locking connection. Following the blocking chain accounts for one request waiting behind the other. The test releases the row only after observing two waiting ticket UPDATEs, guaranteeing database overlap rather than merely simultaneous request starts. PostgreSQL documents both direct lock blockers and wait-queue blockers in [pg_blocking_pids](https://www.postgresql.org/docs/18/functions-info.html).
-
-Polling has a ten-second deadline and a short interval; each observation uses a fresh transaction snapshot. The lock transaction is nested inside the thread executor, so timeout/assertion failure releases the lock before executor shutdown waits for requests. Nine cases cover approve/approve, approve/reject, approve/cancel, reject/reject, reject/cancel, cancel/cancel, and close/close with success/success, failure/failure, and success/failure outcomes. The test expects one 200 and one 409, then checks the winner's status/outcome, retained environment and prior history, and exactly one new event with the winning actor, comment, system message, and outcome. Before implementing the new handlers, all eight additional cases reproduced duplicate successes. After the fixes, the full suite passed 186 tests; Ruff lint/format and mypy also passed. Event-insertion failure coverage and the subsequent final workflow verification are complete; see the November 30 results above.
-
-Current coverage includes health, configuration, lifespan, creation-schema validation, PostgreSQL connectivity, ticket/event persistence and relationships, representative invalid outcome checks, both valid closing outcomes, and create/get plus all lifecycle API integration tests including missing-ticket handling, conflicts, and selected invalid requests. API tests use TestClient with explicit test settings and real PostgreSQL, not a deployed HTTP server. The POST test compares response IDs/values/timestamps with independently queried records and checks timestamp awareness and a two-second-tolerance request window.
-
-The health test injects explicit settings and disables `.env` loading. It asserts HTTP 200 and the full response, including nondefault environment `staging` and runtime `docker`, proving configuration reaches the response. The focused health/configuration run passed 20 tests; the subsequent full suite passed 178. Default values, valid overrides, and invalid-value rejection for the new settings were checked manually; dedicated automated settings tests for those cases and environment-variable loading remain to be added. Dedicated coverage for importing without configuration and for the factory's default-settings path also remains to be added.
-
-### Unit tests
-
-Test allowed transitions, invalid transitions, outcome requirements, and field normalization without requiring PostgreSQL where practical.
-
-### Integration tests
-
-The implemented connection test uses a session-scoped Compose fixture, `tests/api/compose.test.yml`, and the separate `ticket-desk-test` project. PostgreSQL 18 listens on host port 5433 with disposable test credentials and temporary `tmpfs` storage. The fixture waits for readiness and attempts teardown in `finally`; both subprocess calls have timeouts. The test executes `SELECT 1` and disposes of its engine. The registered `integration` marker allows unit tests to run without Docker.
-
-The current persistence/API test lifecycle is:
-
-1. Start a dedicated PostgreSQL test container once for the test run.
-2. Apply Alembic migrations to the empty database.
-3. Yield a shared engine; individual tests create records and use their generated IDs.
-4. Exercise API operations and committed database changes.
-5. Remove the test container and its temporary data afterward.
-
-The session-scoped `db_engine` fixture depends on `docker_compose` and `db_settings`. It runs migrations using explicit test environment variables, `check=True`, and a 60-second timeout, then creates an engine with dotenv loading disabled. Fixture teardown disposes of that engine before Docker teardown. The function-scoped `client` fixture creates a fresh app/TestClient with explicit test settings and lifespan cleanup. API apps create their own engines against the same test database. The local `approved_ticket` fixture prepares create/approve state for closure tests. Listing tests clear events and tickets before and after each test in the disposable database; other tests continue to use their own record IDs. Tests run serially. Fixed project name and port assume serial runs; parallel runs require isolation.
-
-Environment coverage in the committed suite includes persisted/returned values, preservation during lifecycle actions, and a production-only listing test asserting the returned ID and filtered total. Dedicated suite cases for combined filters, environment-specific pagination, all four filter values, and invalid/missing environments remain to be added. Final live HTTP verification separately exercised a combined status/environment filter, all four creation environments, missing creation environment, and an invalid environment filter. Listing cleanup is module-scoped in applicability: a test in another module does not get that autouse fixture.
-
-Remaining dedicated integration coverage includes:
-
-- Migration downgrade/re-upgrade and detailed schema inspection beyond table existence.
-- An event cannot reference a nonexistent ticket.
-- History ordering resolves timestamp ties by ID (normal multi-event history is covered).
-- Invalid create/approve requests leave no changes.
+See [Testing and verification](testing.md) for commands, coverage, concurrency
+and rollback test design, dated results, and remaining gaps. API integration
+tests use isolated PostgreSQL; MCP tests use in-memory connections and mocked HTTP.
 
 ## Open decisions
 

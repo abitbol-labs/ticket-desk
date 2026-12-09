@@ -1,6 +1,6 @@
 # Requirements
 
-This document records requirements for the complete initial version, not a claim that every feature is available. Health, ticket creation and retrieval with history, schemas, configuration, engine/session lifecycle, PostgreSQL setup, models, and the initial migration are implemented. Tests cover those paths and representative ticket/event outcome constraints. All four lifecycle actions are implemented and tested for sequential and competing requests. The API and PostgreSQL run together in development Compose. Required ticket environments and listing/pagination with status/environment filters are implemented; all lifecycle actions use conditional updates, with deterministic repeated-action and competing-action coverage. See the [README](../README.md) for running and testing instructions and [Design](design.md#open-decisions) for unresolved choices.
+This document records requirements for the complete initial version, not a claim that every feature is available. Health, ticket creation and retrieval with history, schemas, configuration, engine/session lifecycle, PostgreSQL setup, models, and the initial migration are implemented. Tests cover those paths and representative ticket/event outcome constraints. All four lifecycle actions are implemented and tested for sequential and competing requests. The API and PostgreSQL run together in development Compose. Required ticket environments and listing/pagination with status/environment filters are implemented; all lifecycle actions use conditional updates, with deterministic repeated-action and competing-action coverage. See the [Development](development.md) and [Testing](testing.md) for running and testing instructions and [Design](design.md#open-decisions) for unresolved choices.
 
 ## Purpose
 
@@ -121,8 +121,8 @@ bypass the API by accessing the database directly.
 
 The current transport is local Streamable HTTP. MCP creation and lifecycle tools,
 a custom agent, authentication, and shared deployment are not implemented. The
-original backend scope below remains unchanged. See the README for current setup
-and the design document for verification limits and remaining MCP work.
+original backend scope below remains unchanged. See the [MCP guide](mcp.md) for setup and remaining work, and
+[Testing](testing.md) for verification limits.
 
 ## Outside the initial scope
 
