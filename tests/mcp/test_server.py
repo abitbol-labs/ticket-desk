@@ -11,7 +11,7 @@ from ticket_desk.mcp.server import create_server
 
 @pytest.fixture
 def mcp():
-    return create_server(Settings(_env_file=None)) # pyright: ignore[reportCallIssue]
+    return create_server(Settings(_env_file=None))  # pyright: ignore[reportCallIssue]
 
 
 @pytest.mark.anyio
