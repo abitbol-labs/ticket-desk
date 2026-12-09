@@ -178,7 +178,7 @@ Use Swagger UI at <http://localhost:8001/docs>:
 3. Close it with an actor and outcome `success`.
 4. Retrieve it and check status `closed`, outcome `success`, and history containing `created`, `approved`, and `closed`.
 
-This exercises the API-to-database path. The Kubernetes database is separate from Compose's `pgdata` volume and the disposable integration-test database; no existing tickets are copied automatically. Root README curl examples use port 8000; substitute 8001 for this setup.
+This exercises the API-to-database path. The Kubernetes database is separate from Compose's `pgdata` volume and the disposable integration-test database; no existing tickets are copied automatically. The [development guide](../../docs/development.md#create-and-retrieve-tickets) curl examples use port 8000; substitute 8001 for this setup.
 
 ## Stop, resume, or remove the environment
 
