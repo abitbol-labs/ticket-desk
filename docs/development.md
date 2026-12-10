@@ -296,6 +296,12 @@ Generation writes a script in `migrations/versions/`; it does not apply the sche
 
 The initial downgrade removes the tables before dropping their enum types. It deletes ticket data. Rollback execution has not yet been covered by an automated test. Offline SQL generation (`--sql`) is not configured yet: the generated offline function still reads the placeholder URL in `alembic.ini`. Online commands above use application settings instead.
 
+## CLI development
+
+The CLI package lives in `src/ticket_desk/cli/` and its tests in `tests/cli/`.
+Run `uv sync` after changing the console entry point in `pyproject.toml`.
+See the [CLI guide](cli.md) for commands and settings.
+
 ## Validation
 
 See [Testing](testing.md) for test commands, database isolation, coverage, and verification evidence.
