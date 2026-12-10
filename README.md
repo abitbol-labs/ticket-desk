@@ -10,6 +10,7 @@ Ticket-Desk records decisions and history. The consuming application executes th
 - Approve, reject, or cancel open tickets; close approved tickets with an outcome.
 - Retrieve full event history, including actors, timestamps, and comments.
 - List tickets with status/environment filters and pagination.
+- Retrieve a ticket as JSON with the Click CLI: `ticket-desk get <id>`.
 - Read tickets through two MCP tools: `list_tickets` and `get_ticket`.
 - Preserve ticket/history consistency through atomic writes and concurrency checks.
 
@@ -24,6 +25,7 @@ open -> cancelled
 ```text
 Consuming application / approval caller -> HTTP API -> PostgreSQL
 MCP client -> Ticket-Desk MCP server ------^
+CLI -> internal HTTP client --------------^
 ```
 
 Python 3.14+, FastAPI, synchronous SQLAlchemy/Psycopg, PostgreSQL, and Alembic. Dependencies are managed with uv; Docker Compose runs the API and database. The MCP component uses the official Python MCP SDK over Streamable HTTP and calls the existing API.
@@ -61,11 +63,22 @@ uv run python -m ticket_desk.mcp.server
 
 The endpoint is `http://127.0.0.1:8002/mcp`. See the [MCP guide](docs/mcp.md) for client registration and tool usage.
 
+### Try the CLI
+
+With the API running and dependencies installed:
+
+```sh
+uv run ticket-desk get 1
+```
+
+Replace `1` with an existing ticket ID. See the [CLI guide](docs/cli.md) for
+configuration, JSON output, and errors.
+
 ## Status
 
 The experimental v0.1 backend and basic read-only MCP implementation are complete. Automated tests cover API workflows, competing transitions, transaction rollback, and MCP behavior. See [testing and verification](docs/testing.md) for commands, dated results, and coverage limits.
 
-There is no authentication: actor labels are supplied by callers and are not verified. MCP API connection settings are configurable; dedicated configuration tests and native Codex verification of the combined list-then-detail workflow remains open. This is a local integration project, not a production-ready service or a published release.
+There is no authentication: actor labels are supplied by callers and are not verified. MCP API connection settings are configurable; dedicated configuration tests and native Codex verification of the combined list-then-detail workflow remain open. This is a local integration project, not a production-ready service or a published release.
 
 ## Documentation
 
@@ -74,6 +87,7 @@ There is no authentication: actor labels are supplied by callers and are not ver
 | [Requirements](docs/requirements.md) | Lifecycle, validation, behavior, and scope |
 | [Design](docs/design.md) | Architecture, data model, API, and transaction guarantees |
 | [Development](docs/development.md) | Setup, configuration, API examples, database operations, and migrations |
+| [CLI](docs/cli.md) | Ticket retrieval, configuration, output, and errors |
 | [MCP](docs/mcp.md) | Tools, startup, client registration, limitations, and next steps |
 | [Testing](docs/testing.md) | Validation commands, coverage, verification evidence, and known gaps |
 | [Kubernetes](infrastructure/kubernetes/README.md) | Alternative Docker Desktop deployment walkthrough |

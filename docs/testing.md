@@ -179,3 +179,33 @@ process-environment precedence. These checks did not read the development `.env`
 Dedicated regression tests for those behaviors and assertions that custom settings
 reach both tools' HTTP client constructors remain to be written. The server test
 fixture disables dotenv loading but still needs process-environment isolation.
+
+
+## CLI checkpoint, December 9
+
+The focused CLI suite passed 17 tests; Ruff lint and formatting passed for all
+eight CLI source/test files. Run it without Docker or a live API:
+
+```sh
+uv run pytest tests/cli -q
+```
+
+Client tests mock outbound HTTP and verify explicit URL/timeout forwarding,
+retrieval with history, and propagation of HTTP 404. Command tests use CliRunner
+and mock TicketDeskClient, covering help, JSON output, custom settings forwarding,
+404, five server-error statuses, timeout, connection failure, and rejection of
+nonpositive/noninteger IDs without constructing the client. An autouse fixture
+patches command settings with explicit values and disables dotenv loading.
+A settings test clears both CLI environment variables and disables dotenv loading
+to verify the default URL and timeout.
+
+The owner separately confirmed the installed entry point and retrieval of ticket
+1 against the running API. Automated tests do not exercise live HTTP or packaging.
+Dedicated settings validation, dotenv loading, and environment-precedence tests
+remain pending. Full project validation, including mypy and PostgreSQL integration
+tests, has not been rerun for the CLI checkpoint.
+
+The earlier MCP formatting findings were resolved in commit a0fc39e and focused
+Ruff checks passed December 9. MCP configuration tests, environment isolation,
+configuration-template entries, and native Codex combined-workflow verification
+remain outstanding while CLI work proceeds.

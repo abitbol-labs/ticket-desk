@@ -89,7 +89,8 @@ process environment variables can still affect that fixture.
 ## Next steps
 
 Finish configuration regression tests and environment isolation, update the
-configuration template, and resolve the remaining Ruff formatting/import findings.
+configuration template, and run full validation. The earlier Ruff findings have
+been resolved.
 Then verify native Codex discovery and
 the list-then-detail workflow together. Creation and lifecycle tools are separate
 extensions requiring defined action and approval boundaries.

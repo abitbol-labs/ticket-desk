@@ -64,6 +64,15 @@ PostgreSQL mounts the `postgres-data` PVC at `/var/lib/postgresql`. The claim re
 
 Migrations run explicitly through `kubectl exec` in the API container. Neither Deployment has readiness or liveness probes, and API startup and `/health` do not check the database. The user confirmed migration execution and the create/approve/close/retrieve workflow on November 28, 2026. Persistence across PostgreSQL Pod replacement remains to be verified. The Kubernetes database is separate from Compose and automated-test storage.
 
+## CLI component
+
+The Click entry point `ticket_desk.cli.main:cli` provides `get TICKET_ID`.
+The command loads CLI settings, constructs an internal `TicketDeskClient` with
+explicit URL/timeout values, and translates HTTP status, timeout, and connection
+errors into Click errors. The client handles HTTP and returns JSON dictionaries;
+it has no Click or persistence dependencies. MCP does not yet share this client.
+See the [CLI guide](cli.md) for behavior, configuration, and current limitations.
+
 ## MCP component
 
 `src/ticket_desk/mcp/server.py` exposes `create_server(settings=None)`, which
