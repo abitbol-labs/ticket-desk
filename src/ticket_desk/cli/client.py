@@ -2,6 +2,8 @@ from typing import Any
 
 import httpx2
 
+from ticket_desk.types import TicketEnvironment
+
 
 class TicketDeskClient:
     def __init__(self, base_url: str, timeout: float) -> None:
@@ -11,6 +13,36 @@ class TicketDeskClient:
     def get_ticket(self, ticket_id: int) -> dict[str, Any]:
         with httpx2.Client(base_url=self.base_url, timeout=self.timeout) as client:
             response = client.get(f"/tickets/{ticket_id}")
+            response.raise_for_status()
+
+        return response.json()
+
+    def create_ticket(
+        self,
+        title: str,
+        environment: TicketEnvironment,
+        actor: str,
+        description: str | None = None,
+        comment: str | None = None,
+    ) -> dict[str, Any]:
+
+        payload: dict[str, Any] = {
+            "title": title,
+            "environment": environment,
+            "actor": actor,
+        }
+
+        if description is not None:
+            payload["description"] = description
+
+        if comment is not None:
+            payload["comment"] = comment
+
+        with httpx2.Client(base_url=self.base_url, timeout=self.timeout) as client:
+            response = client.post(
+                "/tickets",
+                json=payload,
+            )
             response.raise_for_status()
 
         return response.json()

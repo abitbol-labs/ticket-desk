@@ -2,9 +2,9 @@
 
 [Project overview](../README.md) | [Development](development.md) | [Testing](testing.md)
 
-The Click CLI currently retrieves individual tickets through the HTTP API. It
+The Click CLI creates and retrieves individual tickets through the HTTP API. It
 uses an internal Python client; it does not access PostgreSQL directly or call MCP.
-Listing and write commands are not implemented yet.
+Listing and lifecycle commands are not implemented yet.
 
 ## Setup and usage
 
@@ -17,7 +17,7 @@ uv run ticket-desk get --help
 uv run ticket-desk get 1
 ```
 
-For retrieval, start the API/database and apply migrations using the
+For creation or retrieval, start the API/database and apply migrations using the
 [Compose instructions](development.md#run-the-api-and-database-with-compose).
 Replace `1` with an existing ticket ID. Help does not require a running API.
 The current Dockerfile copies only the API component; run the CLI on the host.
@@ -25,6 +25,33 @@ The current Dockerfile copies only the API component; run the CLI on the host.
 `get TICKET_ID` accepts a required positive integer and prints indented JSON,
 including the ticket's event history, to stdout. Click rejects zero, negative,
 and noninteger values before settings or client construction.
+
+## Creating a ticket
+
+```sh
+uv run ticket-desk create --title "Deploy application" --environment production --actor Lior
+uv run ticket-desk create --title "Deploy application" --environment staging --actor Lior --description "Deploy version 2" --comment "Please review"
+```
+
+| Option | Required | Behavior |
+| --- | --- | --- |
+| `--title` | Yes | Empty or whitespace-only values are rejected locally; API trims and limits to 200 characters |
+| `--environment` | Yes | `local`, `development`, `staging`, or `production`, case-insensitive in the CLI |
+| `--actor` | Yes | Empty or whitespace-only values are rejected locally; API trims and limits to 100 characters |
+| `--description` | No | API limits to 2,000 characters |
+| `--comment` | No | API limits to 1,000 characters and normalizes blank comments to null |
+
+The command sends one `POST /tickets` request and prints the returned ticket,
+including its creation event, as indented JSON. Omitted optional fields are left
+out of the request. Environment values are sent in lowercase. Each successful
+invocation creates a new ticket; actor labels are caller-supplied and unverified.
+
+The API remains authoritative for field validation. Standard HTTP 422 validation
+responses are displayed with the field name and reason, one error per line:
+
+```text
+Error: title: String should have at most 200 characters
+```
 
 ## Configuration
 
@@ -53,14 +80,15 @@ it to the HTTP client; Pydantic may normalize it with a trailing slash.
 
 | Situation | Exit code | Output |
 | --- | --- | --- |
-| Successful retrieval or help | `0` | JSON or help on stdout |
-| Missing or invalid argument | `2` | Click usage error on stderr |
-| API 404 | `1` | `Error: Ticket <id> not found.` on stderr |
+| Successful creation, retrieval, or help | `0` | JSON or help on stdout |
+| Missing or invalid argument/option | `2` | Click usage error on stderr |
+| Retrieval API 404 | `1` | `Error: Ticket <id> not found.` on stderr |
+| Creation API 422 | `1` | Field-level validation messages on stderr |
 | Other unsuccessful HTTP status | `1` | API status code on stderr |
 | Timeout | `1` | `Error: Ticket Desk API request timed out.` on stderr |
 | Connection failure (`ConnectError`) | `1` | `Error: Could not reach the Ticket Desk API.` on stderr |
 
-Handled retrieval failures leave stdout empty. Invalid configuration, other
+Handled command failures leave stdout empty. Invalid configuration, other
 transport failures (such as a connection lost during a read), and malformed JSON
 are not yet translated into friendly Click errors.
 
@@ -68,11 +96,14 @@ are not yet translated into friendly Click errors.
 
 `cli/main.py` owns argument parsing, settings loading, output, and user-facing
 errors. `cli/client.py` exposes `TicketDeskClient(base_url, timeout)` and
-`get_ticket(ticket_id)`, using a synchronous `httpx2.Client` per request. It raises
+`get_ticket(ticket_id)` plus
+`create_ticket(title, environment, actor, description=None, comment=None)`, using a synchronous `httpx2.Client` per request. It raises
 HTTP exceptions and returns decoded JSON without importing Click or API schemas.
-`cli/config.py` owns configuration validation. The executable entry point is
+`cli/config.py` owns configuration validation. `ticket_desk/types.py` defines the
+`TicketEnvironment` enum used by the CLI and client; the API currently retains
+its own enum definition. The executable entry point is
 `ticket_desk.cli.main:cli` in `pyproject.toml`.
 
 Next: settings validation/environment-loading tests, configuration-template entries,
-and project-wide validation, then ticket listing. Creation/lifecycle commands and
+and project-wide validation, then ticket listing. Lifecycle commands and
 sharing the internal client with MCP are future work, not current capabilities.
