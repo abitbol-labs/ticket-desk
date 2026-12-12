@@ -209,3 +209,32 @@ The earlier MCP formatting findings were resolved in commit a0fc39e and focused
 Ruff checks passed December 9. MCP configuration tests, environment isolation,
 configuration-template entries, and native Codex combined-workflow verification
 remain outstanding while CLI work proceeds.
+
+
+## CLI creation checkpoint, December 12, 2026
+
+The focused CLI suite passed **55 tests** after adding creation coverage and
+splitting command tests by operation. Ruff lint and formatting checks passed for
+`tests/cli`. These checks did not rerun the full project suite, mypy, or live API
+and PostgreSQL integration verification.
+
+Run the complete CLI suite without Docker or a running API:
+
+```sh
+uv run pytest tests/cli -q
+```
+
+| File under `tests/cli/` | Coverage or role |
+| --- | --- |
+| `test_main.py` | Top-level CLI help |
+| `test_main_get.py` | Retrieval output, settings forwarding, errors, and invalid IDs |
+| `test_main_create.py` | Creation output, optional fields, case-insensitive environments, required/blank/invalid inputs, single/multiple 422 errors, other HTTP errors, timeouts, connection failures, and help |
+| `test_client.py` | Retrieval and creation HTTP behavior, optional-field omission/inclusion, enum JSON serialization, and HTTP error propagation |
+| `test_config.py` | Default CLI settings |
+| `conftest.py` | Shared autouse command-settings fixture with explicit values and dotenv loading disabled |
+
+The creation argument fixture stays in `test_main_create.py`. Creation client
+success tests use a real HTTP client with `MockTransport` to check serialized
+request bodies without network access. Command tests use `CliRunner` with a mocked
+`TicketDeskClient`. Creation adds 38 parameterized cases to the previous 17 tests.
+The settings-validation and environment-loading gaps from December 9 remain open.

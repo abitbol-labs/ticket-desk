@@ -5,11 +5,94 @@ import httpx2
 
 from ticket_desk.cli.client import TicketDeskClient
 from ticket_desk.cli.config import Settings
+from ticket_desk.types import TicketEnvironment
+
+
+def validate_non_empty(ctx, param, value):
+    if value.strip() == "":
+        raise click.BadParameter("Must not be empty or whitespace-only.")
+    return value
 
 
 @click.group()
 def cli() -> None:
     """Interact with the Ticket Desk API."""
+
+
+@cli.command()
+@click.option(
+    "--title",
+    required=True,
+    type=str,
+    callback=validate_non_empty,
+)
+@click.option(
+    "--environment",
+    required=True,
+    type=click.Choice(TicketEnvironment, case_sensitive=False),
+)
+@click.option(
+    "--actor",
+    required=True,
+    type=str,
+    callback=validate_non_empty,
+)
+@click.option(
+    "--description",
+    required=False,
+    type=str,
+)
+@click.option(
+    "--comment",
+    required=False,
+    type=str,
+)
+def create(
+    title: str,
+    environment: TicketEnvironment,
+    actor: str,
+    description: str | None,
+    comment: str | None,
+) -> None:
+    """Create a ticket."""
+    settings = Settings()
+
+    client = TicketDeskClient(
+        base_url=str(settings.api_base_url),
+        timeout=settings.api_timeout,
+    )
+
+    try:
+        response = client.create_ticket(
+            title=title,
+            environment=environment,
+            actor=actor,
+            description=description,
+            comment=comment,
+        )
+
+    except httpx2.HTTPStatusError as exc:
+        if exc.response.status_code == 422:
+            errors = exc.response.json()["detail"]
+            messages = []
+
+            for error in errors:
+                field = ".".join(str(part) for part in error["loc"][1:])
+                messages.append(f"{field}: {error['msg']}")
+
+            raise click.ClickException("\n".join(messages)) from exc
+
+        raise click.ClickException(
+            f"Ticket Desk API returned HTTP status of {exc.response.status_code}."
+        ) from exc
+
+    except httpx2.TimeoutException as exc:
+        raise click.ClickException("Ticket Desk API request timed out.") from exc
+
+    except httpx2.ConnectError as exc:
+        raise click.ClickException("Could not reach the Ticket Desk API.") from exc
+
+    click.echo(json.dumps(response, indent=2))
 
 
 @cli.command()
