@@ -2,7 +2,7 @@ from typing import Any
 
 import httpx2
 
-from ticket_desk.types import TicketEnvironment
+from ticket_desk.types import TicketEnvironment, TicketStatus
 
 
 class TicketDeskClient:
@@ -17,6 +17,29 @@ class TicketDeskClient:
 
         return response.json()
 
+    def list_tickets(
+        self,
+        limit: int,
+        offset: int,
+        status: TicketStatus | None = None,
+        environment: TicketEnvironment | None = None,
+    ) -> dict[str, Any]:
+        with httpx2.Client(base_url=self.base_url, timeout=self.timeout) as client:
+            params: dict[str, str | int] = {
+                "limit": limit,
+                "offset": offset,
+            }
+
+            if status is not None:
+                params["status"] = status.value
+            if environment is not None:
+                params["environment"] = environment.value
+
+            response = client.get("/tickets", params=params)
+            response.raise_for_status()
+
+        return response.json()
+
     def create_ticket(
         self,
         title: str,
@@ -25,7 +48,6 @@ class TicketDeskClient:
         description: str | None = None,
         comment: str | None = None,
     ) -> dict[str, Any]:
-
         payload: dict[str, Any] = {
             "title": title,
             "environment": environment,
@@ -41,6 +63,26 @@ class TicketDeskClient:
         with httpx2.Client(base_url=self.base_url, timeout=self.timeout) as client:
             response = client.post(
                 "/tickets",
+                json=payload,
+            )
+            response.raise_for_status()
+
+        return response.json()
+
+    def approve_ticket(
+        self,
+        ticket_id: int,
+        actor: str,
+        comment: str | None = None,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {"actor": actor}
+
+        if comment is not None:
+            payload["comment"] = comment
+
+        with httpx2.Client(base_url=self.base_url, timeout=self.timeout) as client:
+            response = client.post(
+                f"/tickets/{ticket_id}/approve",
                 json=payload,
             )
             response.raise_for_status()

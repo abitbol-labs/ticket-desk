@@ -238,3 +238,48 @@ success tests use a real HTTP client with `MockTransport` to check serialized
 request bodies without network access. Command tests use `CliRunner` with a mocked
 `TicketDeskClient`. Creation adds 38 parameterized cases to the previous 17 tests.
 The settings-validation and environment-loading gaps from December 9 remain open.
+
+## CLI approval checkpoint, December 15, 2026
+
+The focused CLI suite passed **91 tests**, including 36 new approval cases.
+The run used `.venv/Scripts/python.exe -m pytest tests/cli -q`; the equivalent
+uv command is shown above. Ruff lint passed for both new test files, which were
+formatted with Ruff. Full-project tests, mypy, and live API/PostgreSQL approval
+verification were not rerun for this checkpoint.
+
+| File under `tests/cli/` | Approval coverage |
+| --- | --- |
+| `test_client_approve.py` | POST URL and serialized payload, URL/timeout forwarding, returned JSON, omitted/nonblank/empty/whitespace comments, HTTP 404/409/422/500 propagation, and timeout/connection-error propagation |
+| `test_main_approve.py` | JSON output, settings and argument forwarding, optional comments, required inputs, blank actors, invalid IDs, 404, conflicts for all non-open statuses, generic HTTP errors, single/multiple 422 validation errors, timeout/connection failures, and help without client construction |
+
+Client success tests use a real `httpx2.Client` with `MockTransport`; command
+tests use `CliRunner` with a mocked `TicketDeskClient` and shared settings fixture.
+They verify CLI behavior without network access, not actual state transitions or
+database persistence. Those guarantees remain covered by the API integration
+tests. Dedicated CLI settings validation and environment-loading tests remain
+pending.
+
+## CLI listing checkpoint, December 15, 2026
+
+The focused CLI suite passed **164 tests**, including 73 new listing cases.
+Ruff lint/format checks passed for the CLI source, shared types, and CLI tests,
+and focused mypy passed for 16 files. Whitespace checks passed. Full-project
+tests and live API/PostgreSQL verification were not rerun for this checkpoint.
+
+```sh
+uv run pytest tests/cli -q
+uv run ruff check src/ticket_desk/cli src/ticket_desk/types.py tests/cli
+uv run ruff format --check src/ticket_desk/cli src/ticket_desk/types.py tests/cli
+uv run mypy src/ticket_desk/cli src/ticket_desk/types.py tests/cli
+```
+
+| File under `tests/cli/` | Listing coverage |
+| --- | --- |
+| `test_client_list.py` | All status/environment combinations including omitted filters, encoded pagination, settings forwarding, JSON responses and empty results, HTTP errors, and timeout/connection-error propagation |
+| `test_main_list.py` | Default and partial pagination, combined filters, case-insensitive choices, JSON envelopes, invalid options and pagination bounds, HTTP/transport errors, help, and command-to-HTTP default query regression |
+
+Client tests use `MockTransport`; most command tests mock `TicketDeskClient`.
+The default-query regression runs the real command and client together against
+`MockTransport`, verifying that omitted pagination options send 20 and 0 rather
+than empty values. Tests do not contact a running API or verify database filtering.
+API integration coverage is documented separately above.
