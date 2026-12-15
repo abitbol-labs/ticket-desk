@@ -283,3 +283,22 @@ The default-query regression runs the real command and client together against
 `MockTransport`, verifying that omitted pagination options send 20 and 0 rather
 than empty values. Tests do not contact a running API or verify database filtering.
 API integration coverage is documented separately above.
+
+## CLI closure checkpoint, December 15, 2026
+
+The focused CLI suite passed **221 tests**, including 57 new closure cases.
+Ruff lint and formatting checks passed for the CLI source, shared types, and CLI
+tests; focused mypy passed for 18 files, and whitespace checks passed. Use the
+focused validation commands in the listing checkpoint above. Full-project tests
+and live API/PostgreSQL verification were not rerun for this checkpoint.
+
+| File under `tests/cli/` | Closure coverage |
+| --- | --- |
+| `test_client_close.py` | POST URL and serialized payload for both outcomes, omitted/nonblank/empty/whitespace comments, URL/timeout forwarding, returned JSON, HTTP error propagation, and timeout/connection-error propagation |
+| `test_main_close.py` | Both outcomes in lowercase/uppercase, JSON output, settings/argument forwarding, comments, required inputs, invalid outcomes and IDs, blank actors, missing tickets, conflicts for every non-approved status, validation and other HTTP errors, transport failures, and help |
+
+Client success tests use a real `httpx2.Client` with `MockTransport`; command tests
+use `CliRunner` with a mocked `TicketDeskClient`. These tests verify serialization
+and CLI behavior without network access. Actual transitions, persistence, and
+unchanged history after conflicts remain the responsibility of API integration
+tests; the mocked conflict cases do not reverify those database guarantees.
