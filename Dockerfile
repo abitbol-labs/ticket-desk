@@ -6,6 +6,7 @@ WORKDIR /app
 
 COPY pyproject.toml uv.lock README.md ./
 COPY src/ticket_desk/__init__.py ./src/ticket_desk/__init__.py
+COPY src/ticket_desk/types.py ./src/ticket_desk/types.py
 COPY src/ticket_desk/api/ ./src/ticket_desk/api/
 COPY alembic.ini ./
 COPY migrations/ ./migrations/

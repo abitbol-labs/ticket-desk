@@ -261,8 +261,7 @@ errors. `cli/client.py` exposes `TicketDeskClient(base_url, timeout)` and
 `close_ticket(ticket_id, actor, outcome, comment=None)`, using a synchronous `httpx2.Client` per request. It raises
 HTTP exceptions and returns decoded JSON without importing Click or API schemas.
 `cli/config.py` owns configuration validation. `ticket_desk/types.py` defines the
-`TicketEnvironment`, `TicketStatus`, and `TicketOutcome` enums used by the CLI and client; the API currently retains
-its own enum definitions. Pagination defaults belong to the CLI command; direct
+`TicketEnvironment`, `TicketStatus`, and `TicketOutcome` enums shared by the API, CLI, and client. Pagination defaults belong to the CLI command; direct
 client callers must supply `limit` and `offset`. The executable entry point is
 `ticket_desk.cli.main:cli` in `pyproject.toml`.
 

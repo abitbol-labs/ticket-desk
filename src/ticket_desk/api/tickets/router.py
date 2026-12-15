@@ -5,10 +5,8 @@ from sqlalchemy import func, select, update
 
 from ticket_desk.api.tickets.models import (
     Ticket,
-    TicketEnvironment,
     TicketEvent,
     TicketEventType,
-    TicketStatus,
 )
 from ticket_desk.api.tickets.schemas import (
     TicketApprove,
@@ -19,6 +17,7 @@ from ticket_desk.api.tickets.schemas import (
     TicketList,
     TicketReject,
 )
+from ticket_desk.types import TicketEnvironment, TicketStatus
 
 router = APIRouter(prefix="/tickets", tags=["tickets"])
 

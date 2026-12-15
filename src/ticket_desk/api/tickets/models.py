@@ -6,19 +6,7 @@ from sqlalchemy import Enum as SAEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ticket_desk.api.database import ModelBase
-
-
-class TicketStatus(StrEnum):
-    OPEN = "open"
-    APPROVED = "approved"
-    REJECTED = "rejected"
-    CANCELLED = "cancelled"
-    CLOSED = "closed"
-
-
-class TicketOutcome(StrEnum):
-    SUCCESS = "success"
-    FAILURE = "failure"
+from ticket_desk.types import TicketEnvironment, TicketOutcome, TicketStatus
 
 
 class TicketEventType(StrEnum):
@@ -27,13 +15,6 @@ class TicketEventType(StrEnum):
     REJECTED = "rejected"
     CANCELLED = "cancelled"
     CLOSED = "closed"
-
-
-class TicketEnvironment(StrEnum):
-    LOCAL = "local"
-    DEVELOPMENT = "development"
-    STAGING = "staging"
-    PRODUCTION = "production"
 
 
 class Ticket(ModelBase):

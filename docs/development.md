@@ -108,7 +108,7 @@ docker compose logs -f app
 docker compose up -d --build app
 ```
 
-Only the API package, package metadata/lockfile, README, and Alembic files are copied into the image; there is no bind mount or live reload. The Dockerfile uses `python:3.14-slim`, installs uv through pip, and runs `uv sync --locked --no-dev`. `.dockerignore` excludes local environments, secrets, Git data, caches, and `.tmp` context. Host-side uv and development dependencies are needed for local development/testing, not for running this Compose setup.
+The API package, shared `ticket_desk/types.py`, package metadata/lockfile, README, and Alembic files are copied into the image; there is no bind mount or live reload. The Dockerfile uses `python:3.14-slim`, installs uv through pip, and runs `uv sync --locked --no-dev`. `.dockerignore` excludes local environments, secrets, Git data, caches, and `.tmp` context. Host-side uv and development dependencies are needed for local development/testing, not for running this Compose setup.
 
 Stop and remove the containers without deleting development tickets:
 

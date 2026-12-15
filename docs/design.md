@@ -30,11 +30,11 @@ The `app` service builds from the Dockerfile and runs Uvicorn on container port 
 
 Configuration, models, engine/session factories, application lifespan, the initial migration, creation/retrieval endpoints, schemas, and PostgreSQL model/API integration tests are implemented. All lifecycle endpoints are implemented with source-status checks inside their database updates. Listing with status/environment filtering and pagination is implemented. All lifecycle actions use conditional updates, with deterministic tests for repeated and competing actions. See the [Development](development.md) and [Testing](testing.md) for running and testing instructions.
 
-The Dockerfile uses Python 3.14 slim, installs uv through pip, copies only the API package, package metadata/lockfile, README, and Alembic files, and installs locked dependencies without the dev group. The app runs from `/app/.venv` with no source bind mount or reload. `.dockerignore` excludes `.env`, `.venv`, `.git`, `.tmp`, and caches. Migrations run explicitly through `docker compose exec app alembic upgrade head`. The app currently has no container health check; `/health` is an API-only check.
+The Dockerfile uses Python 3.14 slim, installs uv through pip, copies the API package and shared `ticket_desk/types.py`, package metadata/lockfile, README, and Alembic files, and installs locked dependencies without the dev group. The app runs from `/app/.venv` with no source bind mount or reload. `.dockerignore` excludes `.env`, `.venv`, `.git`, `.tmp`, and caches. Migrations run explicitly through `docker compose exec app alembic upgrade head`. The app currently has no container health check; `/health` is an API-only check.
 
 HTTP request/response handling and lifecycle transactions currently live in the ticket router, with separate schema and model modules. Additional service/repository abstractions remain optional.
 
-Current modules are `config.py` for settings, `database.py` for `ModelBase` and engine/session factories, `tickets/models.py` for persistence models/enums, `tickets/schemas.py` for request/response models, and `tickets/router.py` for synchronous creation, retrieval, and lifecycle handlers. Configuration reads `DB_*` variables and a local `.env`; the port defaults to 5432 and is constrained to 1–65535. No separate service/repository layer is needed for the current small implementation.
+Current modules are `config.py` for settings, `database.py` for `ModelBase` and engine/session factories, `tickets/models.py` for persistence models and `TicketEventType`, package-level `types.py` for shared ticket environment/status/outcome enums, `tickets/schemas.py` for request/response models, and `tickets/router.py` for synchronous creation, retrieval, and lifecycle handlers. Configuration reads `DB_*` variables and a local `.env`; the port defaults to 5432 and is constrained to 1–65535. No separate service/repository layer is needed for the current small implementation.
 
 `database.create_engine(settings)` builds a SQLAlchemy URL using `URL.create` with the `postgresql+psycopg` driver and returns a synchronous engine. Credentials are passed as separate URL components without manual encoding. The factory does not execute queries or create tables; connectivity is exercised separately by the integration test.
 
@@ -111,7 +111,10 @@ The API owns the approved-to-closed transition and persists the outcome on both
 ticket and event. The CLI prints the returned history and handles 404/409/422
 like approval. No workflow or persistence logic is duplicated in the client.
 The CLI and client import `TicketEnvironment`, `TicketStatus`, and `TicketOutcome` from
-`ticket_desk/types.py`; the API currently retains its own definitions in `tickets/models.py`.
+`ticket_desk/types.py`; API models, schemas, and routes use those same definitions.
+`TicketEventType` remains in `tickets/models.py`. Enum values and PostgreSQL type
+names are unchanged, so this refactor requires no migration. Rebuild the API image
+to include the shared module.
 The initial CLI command set is complete. See the [CLI guide](cli.md) for behavior,
 configuration, and current limitations.
 
