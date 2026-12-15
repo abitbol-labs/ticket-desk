@@ -307,14 +307,17 @@ The `approve TICKET_ID --actor NAME [--comment TEXT]` command posts an approval
 through the same internal client and prints the updated ticket with history.
 The `close TICKET_ID --actor NAME --outcome success|failure [--comment TEXT]`
 command records completed work on an approved ticket and prints its full history.
+The `reject TICKET_ID --actor NAME [--comment TEXT]` command records rejection
+of an open ticket and prints the updated ticket with history.
 Run `uv run pytest tests/cli -q` without Docker or a running API. Command tests are
 split into `test_main_get.py`, `test_main_create.py`, `test_main_approve.py`, and
-`test_main_list.py`, plus `test_main_close.py`; top-level help remains in
+`test_main_list.py`, `test_main_close.py`, and `test_main_reject.py`; top-level help remains in
 `test_main.py`, and `conftest.py` supplies shared settings. `test_client.py` covers
 retrieval/creation HTTP requests, `test_client_approve.py` covers approval HTTP
 requests and error propagation, and `test_client_list.py` covers list query
 serialization and error propagation. `test_client_close.py` covers closure
 payloads for both outcomes, optional comments, and error propagation.
+`test_client_reject.py` covers rejection payloads, comments, and error propagation.
 `test_config.py` covers configuration defaults.
 See the [CLI guide](cli.md) for commands and settings.
 

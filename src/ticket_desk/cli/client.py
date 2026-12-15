@@ -112,3 +112,25 @@ class TicketDeskClient:
             response.raise_for_status()
 
         return response.json()
+
+    def reject_ticket(
+        self,
+        ticket_id: int,
+        actor: str,
+        comment: str | None = None,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "actor": actor,
+        }
+
+        if comment is not None:
+            payload["comment"] = comment
+
+        with httpx2.Client(base_url=self.base_url, timeout=self.timeout) as client:
+            response = client.post(
+                f"/tickets/{ticket_id}/reject",
+                json=payload,
+            )
+            response.raise_for_status()
+
+        return response.json()

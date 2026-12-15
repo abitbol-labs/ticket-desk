@@ -70,20 +70,26 @@ The Click entry point `ticket_desk.cli.main:cli` provides `get TICKET_ID`, `crea
 with named field options, `list` with filter/pagination options, and
 `approve TICKET_ID --actor NAME [--comment TEXT]`, plus
 `close TICKET_ID --actor NAME --outcome success|failure [--comment TEXT]`.
+Rejection is exposed as `reject TICKET_ID --actor NAME [--comment TEXT]`.
 Each command loads CLI settings, constructs an internal `TicketDeskClient` with
 explicit URL/timeout values, and translates HTTP status, timeout, and connection
 errors into Click errors. The client handles HTTP and returns JSON dictionaries;
 it has no Click or persistence dependencies. MCP does not yet share this client.
 Creation sends one POST request, omitting absent optional fields. Click validates
 required options, blank titles/actors, and environment choices; the API enforces
-field limits. Standard creation, approval, and closure 422 responses become field-level Click errors.
+field limits. Standard creation, approval, rejection, and closure 422 responses become field-level Click errors.
 Approval uses `approve_ticket(ticket_id, actor, comment=None)` to send one POST
 to `/tickets/{ticket_id}/approve`, omitting the comment only when it is `None`.
 Click rejects nonpositive/noninteger IDs and blank actors before client creation.
 The API owns transition validation and event persistence. Approval displays the
 returned ticket with history; 404 becomes a missing-ticket error and 409 displays
-the API conflict detail. Rejection and cancellation are not
-yet exposed by the CLI.
+the API conflict detail. Cancellation is not yet exposed by the CLI.
+Rejection calls `reject_ticket(ticket_id, actor, comment=None)` and posts actor
+and any supplied comment to `/tickets/{ticket_id}/reject`. Click validates a
+positive ID and nonblank actor; the API owns the open-to-rejected transition
+and event persistence. The client omits only `None` comments, preserves supplied
+strings, and returns decoded JSON. The command handles 404/409/422 like approval
+and prints the returned ticket with history. Outcome remains null.
 Listing calls `list_tickets(limit, offset, status=None, environment=None)` and
 sends one GET to `/tickets` using encoded query parameters. The command defaults
 to limit 20 and offset 0; the client requires both explicitly. Click enforces

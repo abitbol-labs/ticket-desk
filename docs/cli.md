@@ -2,9 +2,9 @@
 
 [Project overview](../README.md) | [Development](development.md) | [Testing](testing.md)
 
-The Click CLI creates, lists, retrieves, approves, and closes tickets through the HTTP API. It
+The Click CLI creates, lists, retrieves, approves, rejects, and closes tickets through the HTTP API. It
 uses an internal Python client; it does not access PostgreSQL directly or call MCP.
-Rejection and cancellation commands are not implemented yet.
+The cancellation command is not implemented yet.
 
 ## Setup and usage
 
@@ -64,8 +64,8 @@ or status changes between requests can shift page contents.
 ## Creating a ticket
 
 ```sh
-uv run ticket-desk create --title "Deploy application" --environment production --actor Lior
-uv run ticket-desk create --title "Deploy application" --environment staging --actor Lior --description "Deploy version 2" --comment "Please review"
+uv run ticket-desk create --title "Deploy application" --environment production --actor requester
+uv run ticket-desk create --title "Deploy application" --environment staging --actor requester --description "Deploy version 2" --comment "Please review"
 ```
 
 | Option | Required | Behavior |
@@ -92,7 +92,7 @@ Error: title: String should have at most 200 characters
 
 ```sh
 uv run ticket-desk approve --help
-uv run ticket-desk approve 1 --actor Lior --comment "Ready to deploy"
+uv run ticket-desk approve 1 --actor reviewer --comment "Ready to deploy"
 ```
 
 Replace `1` with the ID of an open ticket. `TICKET_ID` must be a positive integer;
@@ -116,12 +116,35 @@ Error: Cannot approve ticket with status 'approved'.
 Missing tickets report `Error: Ticket does not exist.` Standard HTTP 422
 responses display field names and validation reasons, as for creation.
 
+## Rejecting a ticket
+
+```sh
+uv run ticket-desk reject 2 --actor reviewer --comment "Requirements not met"
+uv run ticket-desk reject --help
+```
+
+Replace `2` with an open ticket's ID. Rejection is an alternative to approval;
+an already approved ticket cannot be rejected. `TICKET_ID` must be a positive
+integer, `--actor` is required and cannot be blank, and `--comment` is optional.
+The API trims the actor and limits it to 100 characters. Comments are limited to
+1,000 characters, with blank comments normalized to null.
+
+The command sends one `POST /tickets/{id}/reject` request containing actor and
+any supplied comment. It prints the updated ticket and full history as indented
+JSON. The API changes `open` to terminal status `rejected`, adds a rejection
+event, and leaves outcome null. Rejection records a decision, not failed work.
+
+Missing tickets report `Error: Ticket does not exist.` Repeated rejection or
+rejection from any other non-open status displays the API's HTTP 409 detail,
+such as `Error: Cannot reject ticket with status 'approved'.` Standard HTTP 422
+responses display field-level validation messages.
+
 ## Closing a ticket
 
 After the requested work finishes, close its approved ticket with the result:
 
 ```sh
-uv run ticket-desk close 1 --actor Lior --outcome success --comment "Deployment completed"
+uv run ticket-desk close 1 --actor deployer --outcome success --comment "Deployment completed"
 ```
 
 For work that failed, use `--outcome failure` instead. These are alternative
@@ -151,6 +174,14 @@ Missing tickets report `Error: Ticket does not exist.` HTTP 422 responses displa
 field-level validation messages. Use `uv run ticket-desk close --help` for help
 without a running API.
 
+## Actor labels in examples
+
+Examples use `requester`, `reviewer`, and `deployer` to show the participants in
+the workflow. These are illustrative labels, not configured users or enforced
+roles. Replace them with an appropriate person or service label for your usage.
+The current API accepts caller-supplied actor text without verifying identity.
+Changing the label does not grant permissions or enforce separation of duties.
+
 ## Configuration
 
 The command loads CLI settings when invoked, not when its module is imported.
@@ -178,12 +209,12 @@ it to the HTTP client; Pydantic may normalize it with a trailing slash.
 
 | Situation | Exit code | Output |
 | --- | --- | --- |
-| Successful creation, listing (including empty results), retrieval, approval, closure, or help | `0` | JSON or help on stdout |
+| Successful creation, listing (including empty results), retrieval, approval, rejection, closure, or help | `0` | JSON or help on stdout |
 | Missing or invalid argument/option | `2` | Click usage error on stderr |
 | Retrieval API 404 | `1` | `Error: Ticket <id> not found.` on stderr |
-| Approval or closure API 404 | `1` | `Error: Ticket does not exist.` on stderr |
-| Approval or closure API 409 | `1` | API conflict detail on stderr |
-| Creation, approval, or closure API 422 | `1` | Field-level validation messages on stderr |
+| Approval, rejection, or closure API 404 | `1` | `Error: Ticket does not exist.` on stderr |
+| Approval, rejection, or closure API 409 | `1` | API conflict detail on stderr |
+| Creation, approval, rejection, or closure API 422 | `1` | Field-level validation messages on stderr |
 | Listing unsuccessful HTTP status, including 404/422 | `1` | API status code on stderr |
 | Other unsuccessful HTTP status | `1` | API status code on stderr |
 | Timeout | `1` | `Error: Ticket Desk API request timed out.` on stderr |
@@ -200,7 +231,8 @@ errors. `cli/client.py` exposes `TicketDeskClient(base_url, timeout)` and
 `get_ticket(ticket_id)`,
 `list_tickets(limit, offset, status=None, environment=None)`,
 `create_ticket(title, environment, actor, description=None, comment=None)`,
-`approve_ticket(ticket_id, actor, comment=None)`, and
+`approve_ticket(ticket_id, actor, comment=None)`,
+`reject_ticket(ticket_id, actor, comment=None)`, and
 `close_ticket(ticket_id, actor, outcome, comment=None)`, using a synchronous `httpx2.Client` per request. It raises
 HTTP exceptions and returns decoded JSON without importing Click or API schemas.
 `cli/config.py` owns configuration validation. `ticket_desk/types.py` defines the
@@ -210,5 +242,5 @@ client callers must supply `limit` and `offset`. The executable entry point is
 `ticket_desk.cli.main:cli` in `pyproject.toml`.
 
 Next: settings validation/environment-loading tests, configuration-template entries,
-and project-wide validation. Rejection, cancellation, and
+and project-wide validation. Cancellation and
 sharing the internal client with MCP are future work, not current capabilities.

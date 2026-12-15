@@ -302,3 +302,20 @@ use `CliRunner` with a mocked `TicketDeskClient`. These tests verify serializati
 and CLI behavior without network access. Actual transitions, persistence, and
 unchanged history after conflicts remain the responsibility of API integration
 tests; the mocked conflict cases do not reverify those database guarantees.
+
+## CLI rejection checkpoint, December 15, 2026
+
+The focused CLI suite passed **257 tests**, including 36 new rejection cases.
+Ruff lint and formatting checks passed for CLI source, shared types, and CLI
+tests; focused mypy passed for 20 files, and whitespace checks passed. Use the
+focused validation commands in the listing checkpoint above. Full-project tests
+and live API/PostgreSQL verification were not rerun for this checkpoint.
+
+| File under `tests/cli/` | Rejection coverage |
+| --- | --- |
+| `test_client_reject.py` | POST URL/payload, omitted/nonblank/empty/whitespace comments, URL/timeout forwarding, returned JSON, HTTP error propagation, and timeout/connection-error propagation |
+| `test_main_reject.py` | JSON output, settings/argument forwarding, comments, required inputs, blank actors, invalid IDs, missing tickets, conflicts for every non-open status, single/multiple validation errors, other HTTP errors, transport failures, and help |
+
+Client success tests use `MockTransport`; command tests use `CliRunner` with a
+mocked `TicketDeskClient`. They verify client/CLI behavior without network access.
+API integration tests cover actual state transitions and persisted event history.
