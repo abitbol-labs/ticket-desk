@@ -400,3 +400,70 @@ def reject(
         raise click.ClickException("Could not reach the Ticket Desk API.") from exc
 
     click.echo(json.dumps(response, indent=2))
+
+
+# -------------------------------------------------------------------
+# Command: cancel
+# -------------------------------------------------------------------
+@cli.command()
+@click.argument("ticket_id", type=click.IntRange(min=1))
+@click.option(
+    "--actor",
+    required=True,
+    type=str,
+    callback=validate_non_empty,
+)
+@click.option(
+    "--comment",
+    required=False,
+    type=str,
+)
+def cancel(
+    ticket_id: int,
+    actor: str,
+    comment: str | None = None,
+) -> None:
+    """Cancel a ticket."""
+    settings = Settings()
+
+    client = TicketDeskClient(
+        base_url=str(settings.api_base_url),
+        timeout=settings.api_timeout,
+    )
+
+    try:
+        response = client.cancel_ticket(
+            ticket_id=ticket_id,
+            actor=actor,
+            comment=comment,
+        )
+
+    except httpx2.HTTPStatusError as exc:
+        if exc.response.status_code == 409:
+            message = exc.response.json()["detail"]
+            raise click.ClickException(message) from exc
+
+        if exc.response.status_code == 404:
+            raise click.ClickException("Ticket does not exist.") from exc
+
+        if exc.response.status_code == 422:
+            errors = exc.response.json()["detail"]
+            messages = []
+
+            for error in errors:
+                field = ".".join(str(part) for part in error["loc"][1:])
+                messages.append(f"{field}: {error['msg']}")
+
+            raise click.ClickException("\n".join(messages)) from exc
+
+        raise click.ClickException(
+            f"Ticket Desk API returned HTTP status of {exc.response.status_code}."
+        ) from exc
+
+    except httpx2.TimeoutException as exc:
+        raise click.ClickException("Ticket Desk API request timed out.") from exc
+
+    except httpx2.ConnectError as exc:
+        raise click.ClickException("Could not reach the Ticket Desk API.") from exc
+
+    click.echo(json.dumps(response, indent=2))

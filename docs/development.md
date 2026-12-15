@@ -309,17 +309,28 @@ The `close TICKET_ID --actor NAME --outcome success|failure [--comment TEXT]`
 command records completed work on an approved ticket and prints its full history.
 The `reject TICKET_ID --actor NAME [--comment TEXT]` command records rejection
 of an open ticket and prints the updated ticket with history.
+The `cancel TICKET_ID --actor NAME [--comment TEXT]` command withdraws an open
+ticket and prints its history. The API does not yet enforce caller ownership.
 Run `uv run pytest tests/cli -q` without Docker or a running API. Command tests are
-split into `test_main_get.py`, `test_main_create.py`, `test_main_approve.py`, and
-`test_main_list.py`, `test_main_close.py`, and `test_main_reject.py`; top-level help remains in
+split into `test_main_get.py`, `test_main_create.py`, `test_main_approve.py`,
+`test_main_list.py`, `test_main_close.py`, `test_main_reject.py`, and
+`test_main_cancel.py`; top-level help remains in
 `test_main.py`, and `conftest.py` supplies shared settings. `test_client.py` covers
 retrieval/creation HTTP requests, `test_client_approve.py` covers approval HTTP
 requests and error propagation, and `test_client_list.py` covers list query
 serialization and error propagation. `test_client_close.py` covers closure
 payloads for both outcomes, optional comments, and error propagation.
 `test_client_reject.py` covers rejection payloads, comments, and error propagation.
+`test_client_cancel.py` covers cancellation payloads, comments, and error propagation.
 `test_config.py` covers configuration defaults.
 See the [CLI guide](cli.md) for commands and settings.
+
+The initial command implementation is complete. The next planned CLI changes
+follow API authentication and authorization: login/logout, token storage and
+refresh, authenticated requests, and replacing caller-supplied actor labels.
+See the [planned architecture](design.md#planned-authentication-architecture).
+Keycloak setup instructions will be added when that infrastructure is implemented;
+the current stack and CLI still operate without authentication.
 
 ## Validation
 

@@ -2,9 +2,10 @@
 
 [Project overview](../README.md) | [Development](development.md) | [Testing](testing.md)
 
-The Click CLI creates, lists, retrieves, approves, rejects, and closes tickets through the HTTP API. It
+The Click CLI creates, lists, retrieves, approves, rejects, cancels, and closes tickets through the HTTP API. It
 uses an internal Python client; it does not access PostgreSQL directly or call MCP.
-The cancellation command is not implemented yet.
+The planned command set is complete: `create`, `list`, `get`, `approve`, `reject`,
+`cancel`, and `close`. Authentication integration is the next planned CLI milestone.
 
 ## Setup and usage
 
@@ -139,6 +140,29 @@ rejection from any other non-open status displays the API's HTTP 409 detail,
 such as `Error: Cannot reject ticket with status 'approved'.` Standard HTTP 422
 responses display field-level validation messages.
 
+## Cancelling a ticket
+
+```sh
+uv run ticket-desk cancel 3 --actor requester --comment "Work no longer needed"
+uv run ticket-desk cancel --help
+```
+
+Replace `3` with an open ticket's ID. `TICKET_ID` must be a positive integer,
+`--actor` is required and cannot be blank, and `--comment` is optional. The API
+trims the actor and limits it to 100 characters; comments are limited to 1,000
+characters, with blank comments normalized to null.
+
+The command sends one `POST /tickets/{id}/cancel` request with actor and any
+supplied comment. It prints the updated ticket and full history as indented JSON.
+The API changes `open` to terminal status `cancelled`, records a cancellation
+event, and leaves outcome null. Cancellation cannot stop external work or cancel
+an already approved ticket. The current API does not verify ticket ownership.
+
+Missing tickets report `Error: Ticket does not exist.` Repeated cancellation or
+any other non-open status reports the API's HTTP 409 conflict detail, such as
+`Error: Cannot cancel ticket with status 'approved'.` Standard HTTP 422 responses
+display field-level validation messages.
+
 ## Closing a ticket
 
 After the requested work finishes, close its approved ticket with the result:
@@ -209,12 +233,12 @@ it to the HTTP client; Pydantic may normalize it with a trailing slash.
 
 | Situation | Exit code | Output |
 | --- | --- | --- |
-| Successful creation, listing (including empty results), retrieval, approval, rejection, closure, or help | `0` | JSON or help on stdout |
+| Successful creation, listing (including empty results), retrieval, approval, rejection, cancellation, closure, or help | `0` | JSON or help on stdout |
 | Missing or invalid argument/option | `2` | Click usage error on stderr |
 | Retrieval API 404 | `1` | `Error: Ticket <id> not found.` on stderr |
-| Approval, rejection, or closure API 404 | `1` | `Error: Ticket does not exist.` on stderr |
-| Approval, rejection, or closure API 409 | `1` | API conflict detail on stderr |
-| Creation, approval, rejection, or closure API 422 | `1` | Field-level validation messages on stderr |
+| Approval, rejection, cancellation, or closure API 404 | `1` | `Error: Ticket does not exist.` on stderr |
+| Approval, rejection, cancellation, or closure API 409 | `1` | API conflict detail on stderr |
+| Creation, approval, rejection, cancellation, or closure API 422 | `1` | Field-level validation messages on stderr |
 | Listing unsuccessful HTTP status, including 404/422 | `1` | API status code on stderr |
 | Other unsuccessful HTTP status | `1` | API status code on stderr |
 | Timeout | `1` | `Error: Ticket Desk API request timed out.` on stderr |
@@ -232,7 +256,8 @@ errors. `cli/client.py` exposes `TicketDeskClient(base_url, timeout)` and
 `list_tickets(limit, offset, status=None, environment=None)`,
 `create_ticket(title, environment, actor, description=None, comment=None)`,
 `approve_ticket(ticket_id, actor, comment=None)`,
-`reject_ticket(ticket_id, actor, comment=None)`, and
+`reject_ticket(ticket_id, actor, comment=None)`,
+`cancel_ticket(ticket_id, actor, comment=None)`, and
 `close_ticket(ticket_id, actor, outcome, comment=None)`, using a synchronous `httpx2.Client` per request. It raises
 HTTP exceptions and returns decoded JSON without importing Click or API schemas.
 `cli/config.py` owns configuration validation. `ticket_desk/types.py` defines the
@@ -241,6 +266,12 @@ its own enum definitions. Pagination defaults belong to the CLI command; direct
 client callers must supply `limit` and `offset`. The executable entry point is
 `ticket_desk.cli.main:cli` in `pyproject.toml`.
 
-Next: settings validation/environment-loading tests, configuration-template entries,
-and project-wide validation. Cancellation and
-sharing the internal client with MCP are future work, not current capabilities.
+The initial CLI implementation is complete. The next planned CLI work follows
+API authentication: `login`/`logout`, secure token storage through the operating
+system credential store, token refresh, and authenticated HTTP requests. Actor
+identity will come from the authenticated user rather than caller-supplied text.
+These features are planned, not available commands or current behavior.
+
+Settings validation/environment-loading tests, configuration-template entries,
+and full-project/live verification remain documented follow-up items, separate
+from command completion. Sharing the internal client with MCP is also deferred.
