@@ -66,7 +66,7 @@ Every creation or lifecycle action also accepts:
 | `actor` | Required caller-provided label; 1–100 characters after trimming; whitespace-only values rejected |
 | `comment` | Optional; at most 1,000 characters; blank comments treated as `null` |
 
-Actors are unverified labels such as `infra-deployer`, `lior`, or `approval-script`. The initial version has no authentication or users table. Read requests do not require an actor.
+Actors are unverified labels such as `infra-deployer`, `reviewer`, or `approval-script`. The initial version has no authentication or users table. Read requests do not require an actor.
 
 ## History
 
@@ -126,8 +126,8 @@ original backend scope below remains unchanged. See the [MCP guide](mcp.md) for 
 
 ## CLI integration
 
-The CLI supports creation, listing, retrieval, and approval through the existing HTTP API,
-without direct database access. Creation, retrieval, and approval print the returned ticket
+The CLI supports creation, listing, retrieval, approval, rejection, and closure through the existing HTTP API,
+without direct database access. Creation, retrieval, approval, rejection, and closure print the returned ticket
 and history as JSON. Approval requires a positive ticket ID and a nonblank actor,
 accepts an optional comment, and follows the API's open-to-approved transition.
 Missing tickets, conflicts, validation errors, timeouts, and connection failures
@@ -138,7 +138,16 @@ filters are optional and case-insensitive; both apply when supplied. Limit defau
 to 20 and accepts 1–100; offset defaults to 0 and must be nonnegative. Invalid
 options fail locally, and empty results succeed. No automatic pagination is performed.
 
-Rejection, cancellation, and closure commands remain future work.
+Closure requires a positive ticket ID, nonblank actor, and a case-insensitive
+`success` or `failure` outcome, with an optional comment. The API permits closure
+only from approved status and records the outcome on the ticket and closure
+event. Repeated closure and other invalid transitions report a conflict.
+
+Rejection requires a positive ticket ID and nonblank actor, accepts an optional
+comment, and follows the API's open-to-rejected transition. It records a decision
+with no execution outcome. Invalid or repeated rejection reports a conflict.
+
+The cancellation command remains future work.
 See the [CLI guide](cli.md) for usage and [Testing](testing.md) for coverage.
 
 ## Outside the initial scope

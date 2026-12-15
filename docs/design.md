@@ -68,21 +68,28 @@ Migrations run explicitly through `kubectl exec` in the API container. Neither D
 
 The Click entry point `ticket_desk.cli.main:cli` provides `get TICKET_ID`, `create`
 with named field options, `list` with filter/pagination options, and
-`approve TICKET_ID --actor NAME [--comment TEXT]`.
+`approve TICKET_ID --actor NAME [--comment TEXT]`, plus
+`close TICKET_ID --actor NAME --outcome success|failure [--comment TEXT]`.
+Rejection is exposed as `reject TICKET_ID --actor NAME [--comment TEXT]`.
 Each command loads CLI settings, constructs an internal `TicketDeskClient` with
 explicit URL/timeout values, and translates HTTP status, timeout, and connection
 errors into Click errors. The client handles HTTP and returns JSON dictionaries;
 it has no Click or persistence dependencies. MCP does not yet share this client.
 Creation sends one POST request, omitting absent optional fields. Click validates
 required options, blank titles/actors, and environment choices; the API enforces
-field limits. Standard creation and approval 422 responses become field-level Click errors.
+field limits. Standard creation, approval, rejection, and closure 422 responses become field-level Click errors.
 Approval uses `approve_ticket(ticket_id, actor, comment=None)` to send one POST
 to `/tickets/{ticket_id}/approve`, omitting the comment only when it is `None`.
 Click rejects nonpositive/noninteger IDs and blank actors before client creation.
 The API owns transition validation and event persistence. Approval displays the
 returned ticket with history; 404 becomes a missing-ticket error and 409 displays
-the API conflict detail. Rejection, cancellation, and closure are not
-yet exposed by the CLI.
+the API conflict detail. Cancellation is not yet exposed by the CLI.
+Rejection calls `reject_ticket(ticket_id, actor, comment=None)` and posts actor
+and any supplied comment to `/tickets/{ticket_id}/reject`. Click validates a
+positive ID and nonblank actor; the API owns the open-to-rejected transition
+and event persistence. The client omits only `None` comments, preserves supplied
+strings, and returns decoded JSON. The command handles 404/409/422 like approval
+and prints the returned ticket with history. Outcome remains null.
 Listing calls `list_tickets(limit, offset, status=None, environment=None)` and
 sends one GET to `/tickets` using encoded query parameters. The command defaults
 to limit 20 and offset 0; the client requires both explicitly. Click enforces
@@ -90,7 +97,14 @@ limit 1–100, offset >= 0, and case-insensitive status/environment choices. The
 client serializes supplied enums by value and omits absent filters. It returns
 the API pagination envelope unchanged, including empty pages; unsuccessful HTTP
 statuses use the generic status-code error. The CLI does not fetch further pages.
-The CLI and client import `TicketEnvironment` and `TicketStatus` from
+Closure calls `close_ticket(ticket_id, actor, outcome, comment=None)` and posts
+actor, outcome, and any supplied comment to `/tickets/{ticket_id}/close`.
+Click requires a positive ID, nonblank actor, and a case-insensitive outcome
+choice. `TicketOutcome` is a string enum serialized as `success` or `failure`.
+The API owns the approved-to-closed transition and persists the outcome on both
+ticket and event. The CLI prints the returned history and handles 404/409/422
+like approval. No workflow or persistence logic is duplicated in the client.
+The CLI and client import `TicketEnvironment`, `TicketStatus`, and `TicketOutcome` from
 `ticket_desk/types.py`; the API currently retains its own definitions in `tickets/models.py`.
 See the [CLI guide](cli.md) for behavior, configuration, and current limitations.
 

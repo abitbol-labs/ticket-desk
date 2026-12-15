@@ -8,6 +8,11 @@ class TicketEnvironment(StrEnum):
     PRODUCTION = "production"
 
 
+class TicketOutcome(StrEnum):
+    SUCCESS = "success"
+    FAILURE = "failure"
+
+
 class TicketStatus(StrEnum):
     OPEN = "open"
     APPROVED = "approved"
