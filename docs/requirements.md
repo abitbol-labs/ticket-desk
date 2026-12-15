@@ -126,8 +126,8 @@ original backend scope below remains unchanged. See the [MCP guide](mcp.md) for 
 
 ## CLI integration
 
-The CLI supports creation, listing, retrieval, approval, rejection, and closure through the existing HTTP API,
-without direct database access. Creation, retrieval, approval, rejection, and closure print the returned ticket
+The CLI supports creation, listing, retrieval, approval, rejection, cancellation, and closure through the existing HTTP API,
+without direct database access. Creation, retrieval, approval, rejection, cancellation, and closure print the returned ticket
 and history as JSON. Approval requires a positive ticket ID and a nonblank actor,
 accepts an optional comment, and follows the API's open-to-approved transition.
 Missing tickets, conflicts, validation errors, timeouts, and connection failures
@@ -147,8 +147,27 @@ Rejection requires a positive ticket ID and nonblank actor, accepts an optional
 comment, and follows the API's open-to-rejected transition. It records a decision
 with no execution outcome. Invalid or repeated rejection reports a conflict.
 
-The cancellation command remains future work.
+Cancellation requires a positive ID and nonblank actor, accepts an optional
+comment, and follows the API's open-to-cancelled transition with no outcome.
+Only open tickets can be cancelled. It does not stop external work, and caller
+ownership is not currently enforced.
+
+The initial CLI command set is complete. Authentication is the next planned
+integration milestone; no additional ticket commands are pending.
 See the [CLI guide](cli.md) for usage and [Testing](testing.md) for coverage.
+
+## Planned authentication and authorization extension
+
+The next phase targets a single shared organization. Keycloak will authenticate
+callers; Ticket Desk PostgreSQL will store application users, roles, permissions,
+and ticket ownership. The API must enforce permissions for every interface and
+reject self-approval using stable user identifiers. Caller-supplied actor labels
+will be replaced by authenticated identity for new actions.
+
+CLI login/logout, secure token caching, refresh, and authenticated requests will
+follow API enforcement. The web UI will authenticate against the same identity
+service; MCP authentication needs a dedicated design. These are agreed future
+requirements, not current capabilities or part of the completed initial CLI scope.
 
 ## Outside the initial scope
 

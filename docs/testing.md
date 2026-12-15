@@ -319,3 +319,25 @@ and live API/PostgreSQL verification were not rerun for this checkpoint.
 Client success tests use `MockTransport`; command tests use `CliRunner` with a
 mocked `TicketDeskClient`. They verify client/CLI behavior without network access.
 API integration tests cover actual state transitions and persisted event history.
+
+## CLI completion and cancellation checkpoint, December 15, 2026
+
+The initial command set is complete: create, list, get, approve, reject, cancel,
+and close. The focused CLI suite passed **293 tests**, including 36 new
+cancellation cases. Ruff lint/format checks passed for CLI source, shared types,
+and CLI tests; focused mypy passed for 22 files. Whitespace checks passed.
+
+| File under `tests/cli/` | Cancellation coverage |
+| --- | --- |
+| `test_client_cancel.py` | POST URL/payload, omitted/nonblank/empty/whitespace comments, URL/timeout forwarding, returned JSON, HTTP error propagation, and timeout/connection-error propagation |
+| `test_main_cancel.py` | JSON output, settings/argument forwarding, comments, required inputs, blank actors, invalid IDs, missing tickets, conflicts for every non-open status, single/multiple validation errors, other HTTP errors, transport failures, and help |
+
+Client success tests use `MockTransport`; command tests mock `TicketDeskClient`.
+They verify CLI behavior without a live API or database. Full-project tests and
+live API/PostgreSQL verification were not rerun for this milestone. Dedicated CLI
+settings validation, dotenv loading, and environment-precedence tests remain open.
+Command completion does not imply those verification gaps are closed.
+
+The next planned CLI development follows API authentication. It will require
+coverage for login/logout, token storage and refresh, expired sessions, and
+authenticated requests, alongside API permission and self-approval tests.

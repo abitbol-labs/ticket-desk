@@ -88,6 +88,12 @@ process environment variables can still affect that fixture.
 
 ## Next steps
 
+The initial CLI command set is complete, including all lifecycle actions; MCP
+remains read-only. The next application phase is Keycloak authentication and
+database-backed API authorization. MCP authentication must be designed separately
+to preserve caller identity; it is not implemented. See the
+[planned architecture](design.md#planned-authentication-architecture).
+
 Finish configuration regression tests and environment isolation, update the
 configuration template, and run full validation. The earlier Ruff findings have
 been resolved.

@@ -83,7 +83,13 @@ to `/tickets/{ticket_id}/approve`, omitting the comment only when it is `None`.
 Click rejects nonpositive/noninteger IDs and blank actors before client creation.
 The API owns transition validation and event persistence. Approval displays the
 returned ticket with history; 404 becomes a missing-ticket error and 409 displays
-the API conflict detail. Cancellation is not yet exposed by the CLI.
+the API conflict detail.
+Cancellation is exposed as `cancel TICKET_ID --actor NAME [--comment TEXT]` and
+calls `cancel_ticket(ticket_id, actor, comment=None)`. It posts actor and any
+supplied comment to `/tickets/{ticket_id}/cancel`, validates a positive ID and
+nonblank actor locally, and handles 404/409/422 like approval. The API owns the
+open-to-cancelled transition and history, leaving outcome null. No ownership
+check is implemented yet.
 Rejection calls `reject_ticket(ticket_id, actor, comment=None)` and posts actor
 and any supplied comment to `/tickets/{ticket_id}/reject`. Click validates a
 positive ID and nonblank actor; the API owns the open-to-rejected transition
@@ -106,7 +112,24 @@ ticket and event. The CLI prints the returned history and handles 404/409/422
 like approval. No workflow or persistence logic is duplicated in the client.
 The CLI and client import `TicketEnvironment`, `TicketStatus`, and `TicketOutcome` from
 `ticket_desk/types.py`; the API currently retains its own definitions in `tickets/models.py`.
-See the [CLI guide](cli.md) for behavior, configuration, and current limitations.
+The initial CLI command set is complete. See the [CLI guide](cli.md) for behavior,
+configuration, and current limitations.
+
+### Planned authentication architecture
+
+The next phase is a single shared organization with an application-owned
+Keycloak service and a separate identity database. Ticket Desk PostgreSQL will
+own application users, roles, permissions, and ticket ownership. The API will
+validate tokens and map issuer/subject identifiers to application users; it will
+derive audit actors from that identity and prohibit approval of one's own ticket.
+Role details and identity migration require implementation design.
+
+After API authentication is in place, the CLI will add browser-based login,
+logout, secure token storage using Python `keyring`, refresh handling, and bearer
+tokens on requests. Token/session durations remain configuration decisions.
+The future web UI will use the same API authorization rules. MCP authentication
+requires a separate design preserving caller identity. None of these features
+are implemented by the current CLI milestone.
 
 ## MCP component
 
