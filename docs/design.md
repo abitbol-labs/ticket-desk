@@ -66,14 +66,22 @@ Migrations run explicitly through `kubectl exec` in the API container. Neither D
 
 ## CLI component
 
-The Click entry point `ticket_desk.cli.main:cli` provides `get TICKET_ID` and `create` with named field options.
+The Click entry point `ticket_desk.cli.main:cli` provides `get TICKET_ID`, `create`
+with named field options, and `approve TICKET_ID --actor NAME [--comment TEXT]`.
 Each command loads CLI settings, constructs an internal `TicketDeskClient` with
 explicit URL/timeout values, and translates HTTP status, timeout, and connection
 errors into Click errors. The client handles HTTP and returns JSON dictionaries;
 it has no Click or persistence dependencies. MCP does not yet share this client.
 Creation sends one POST request, omitting absent optional fields. Click validates
 required options, blank titles/actors, and environment choices; the API enforces
-field limits. Standard creation 422 responses become field-level Click errors.
+field limits. Standard creation and approval 422 responses become field-level Click errors.
+Approval uses `approve_ticket(ticket_id, actor, comment=None)` to send one POST
+to `/tickets/{ticket_id}/approve`, omitting the comment only when it is `None`.
+Click rejects nonpositive/noninteger IDs and blank actors before client creation.
+The API owns transition validation and event persistence. Approval displays the
+returned ticket with history; 404 becomes a missing-ticket error and 409 displays
+the API conflict detail. Listing, rejection, cancellation, and closure are not
+yet exposed by the CLI.
 The CLI and client import `TicketEnvironment` from `ticket_desk/types.py`; the API
 currently retains its own definition in `tickets/models.py`.
 See the [CLI guide](cli.md) for behavior, configuration, and current limitations.

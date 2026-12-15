@@ -301,10 +301,13 @@ The initial downgrade removes the tables before dropping their enum types. It de
 The CLI package lives in `src/ticket_desk/cli/` and its tests in `tests/cli/`.
 Run `uv sync` after changing the console entry point in `pyproject.toml`.
 The `create` command posts ticket fields to the API; `get` retrieves a ticket by ID.
+The `approve TICKET_ID --actor NAME [--comment TEXT]` command posts an approval
+through the same internal client and prints the updated ticket with history.
 Run `uv run pytest tests/cli -q` without Docker or a running API. Command tests are
-split into `test_main_get.py` and `test_main_create.py`; top-level help remains in
+split into `test_main_get.py`, `test_main_create.py`, and `test_main_approve.py`; top-level help remains in
 `test_main.py`, and `conftest.py` supplies shared settings. `test_client.py` covers
-HTTP requests and `test_config.py` covers configuration defaults.
+retrieval/creation HTTP requests, `test_client_approve.py` covers approval HTTP
+requests and error propagation, and `test_config.py` covers configuration defaults.
 See the [CLI guide](cli.md) for commands and settings.
 
 ## Validation

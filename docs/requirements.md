@@ -124,6 +124,18 @@ a custom agent, authentication, and shared deployment are not implemented. The
 original backend scope below remains unchanged. See the [MCP guide](mcp.md) for setup and remaining work, and
 [Testing](testing.md) for verification limits.
 
+## CLI integration
+
+The CLI supports creation, retrieval, and approval through the existing HTTP API,
+without direct database access. Successful commands print the returned ticket
+and history as JSON. Approval requires a positive ticket ID and a nonblank actor,
+accepts an optional comment, and follows the API's open-to-approved transition.
+Missing tickets, conflicts, validation errors, timeouts, and connection failures
+produce nonzero exits and messages on stderr. Actor labels are not authenticated.
+
+Listing, rejection, cancellation, and closure commands remain future work.
+See the [CLI guide](cli.md) for usage and [Testing](testing.md) for coverage.
+
 ## Outside the initial scope
 
 - Authentication, verified identities, and authorization roles

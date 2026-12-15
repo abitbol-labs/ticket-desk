@@ -238,3 +238,23 @@ success tests use a real HTTP client with `MockTransport` to check serialized
 request bodies without network access. Command tests use `CliRunner` with a mocked
 `TicketDeskClient`. Creation adds 38 parameterized cases to the previous 17 tests.
 The settings-validation and environment-loading gaps from December 9 remain open.
+
+## CLI approval checkpoint, December 15, 2026
+
+The focused CLI suite passed **91 tests**, including 36 new approval cases.
+The run used `.venv/Scripts/python.exe -m pytest tests/cli -q`; the equivalent
+uv command is shown above. Ruff lint passed for both new test files, which were
+formatted with Ruff. Full-project tests, mypy, and live API/PostgreSQL approval
+verification were not rerun for this checkpoint.
+
+| File under `tests/cli/` | Approval coverage |
+| --- | --- |
+| `test_client_approve.py` | POST URL and serialized payload, URL/timeout forwarding, returned JSON, omitted/nonblank/empty/whitespace comments, HTTP 404/409/422/500 propagation, and timeout/connection-error propagation |
+| `test_main_approve.py` | JSON output, settings and argument forwarding, optional comments, required inputs, blank actors, invalid IDs, 404, conflicts for all non-open statuses, generic HTTP errors, single/multiple 422 validation errors, timeout/connection failures, and help without client construction |
+
+Client success tests use a real `httpx2.Client` with `MockTransport`; command
+tests use `CliRunner` with a mocked `TicketDeskClient` and shared settings fixture.
+They verify CLI behavior without network access, not actual state transitions or
+database persistence. Those guarantees remain covered by the API integration
+tests. Dedicated CLI settings validation and environment-loading tests remain
+pending.

@@ -25,7 +25,6 @@ class TicketDeskClient:
         description: str | None = None,
         comment: str | None = None,
     ) -> dict[str, Any]:
-
         payload: dict[str, Any] = {
             "title": title,
             "environment": environment,
@@ -41,6 +40,26 @@ class TicketDeskClient:
         with httpx2.Client(base_url=self.base_url, timeout=self.timeout) as client:
             response = client.post(
                 "/tickets",
+                json=payload,
+            )
+            response.raise_for_status()
+
+        return response.json()
+
+    def approve_ticket(
+        self,
+        ticket_id: int,
+        actor: str,
+        comment: str | None = None,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {"actor": actor}
+
+        if comment is not None:
+            payload["comment"] = comment
+
+        with httpx2.Client(base_url=self.base_url, timeout=self.timeout) as client:
+            response = client.post(
+                f"/tickets/{ticket_id}/approve",
                 json=payload,
             )
             response.raise_for_status()
