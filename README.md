@@ -40,17 +40,24 @@ If you do not already have a `.env` file, copy the template:
 cp .env.example .env
 ```
 
-Edit `.env` to choose a nonempty local database password, preserving any existing configuration. Then start the services and apply migrations:
+Edit `.env` to choose nonempty values for `DB_PASSWORD`, `KEYCLOAK_DB_PASSWORD`,
+and `KEYCLOAK_ADMIN_PASSWORD`, preserving any existing configuration. Then start
+the services and apply migrations:
 
 ```sh
 docker compose config --quiet
 docker compose up -d --build
-docker compose exec app alembic upgrade head
+docker compose exec ticket-desk-api alembic upgrade head
 ```
 
 Open [Swagger UI](http://127.0.0.1:8000/docs). Create a ticket with a title, actor, and environment such as `staging`; approve it, close it with an outcome, then retrieve its history. The [development guide](docs/development.md) includes curl examples, configuration, and troubleshooting commands.
 
 Stop the stack with `docker compose down`. The named database volume retains tickets. `/health` checks API responsiveness, not database readiness; migrations must run before using ticket endpoints.
+
+Compose also starts local Keycloak and its separate PostgreSQL database. Follow
+the [Keycloak setup guide](docs/keycloak.md) to create the realm, test user,
+clients, PKCE configuration, and API audience mapper. This setup is currently
+manual on a fresh clone; API authentication and CLI login are not implemented yet.
 
 ### Try MCP
 
@@ -97,6 +104,7 @@ There is no authentication: actor labels are supplied by callers and are not ver
 | [Requirements](docs/requirements.md) | Lifecycle, validation, behavior, and scope |
 | [Design](docs/design.md) | Architecture, data model, API, and transaction guarantees |
 | [Development](docs/development.md) | Setup, configuration, API examples, database operations, and migrations |
+| [Keycloak setup](docs/keycloak.md) | Fresh-clone identity setup, realm and clients, PKCE, audience verification, persistence, and troubleshooting |
 | [CLI](docs/cli.md) | Ticket creation, listing, retrieval, approval, rejection, cancellation, closure, configuration, output, and errors |
 | [MCP](docs/mcp.md) | Tools, startup, client registration, limitations, and next steps |
 | [Testing](docs/testing.md) | Validation commands, coverage, verification evidence, and known gaps |
