@@ -1,5 +1,5 @@
 services:
-  db:
+  ticket-desk-db:
     image: postgres:18
     environment:
       POSTGRES_USER: ${DB_USER}
@@ -16,12 +16,12 @@ services:
       timeout: 3s
       retries: 15
 
-  app:
+  ticket-desk-api:
     build: . 
     ports:
       - "127.0.0.1:8000:8000"
     environment:
-      DB_HOST: db
+      DB_HOST: ticket-desk-db
       DB_PORT: "5432"
       DB_NAME: ${DB_NAME}
       DB_USER: ${DB_USER}
@@ -29,8 +29,41 @@ services:
       APP_ENVIRONMENT: ${APP_ENVIRONMENT:-local}
       APP_RUNTIME: docker
     depends_on:
-      db:
+      ticket-desk-db:
         condition: service_healthy
-  
+
+  keycloak-db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?Set KEYCLOAK_DB_PASSWORD}
+    volumes:
+      - keycloak-pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.3
+    command: ["start-dev"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?Set KEYCLOAK_DB_PASSWORD}
+
+      KC_HOSTNAME: http://localhost:8080
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD}
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      keycloak-db:
+        condition: service_healthy
+
 volumes:
   pgdata:
+  keycloak-pgdata:

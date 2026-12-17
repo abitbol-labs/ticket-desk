@@ -33,7 +33,13 @@ Before starting the API or PostgreSQL, copy the configuration template if you do
 cp .env.example .env
 ```
 
-Edit `.env` and choose a local development password. Keep an existing `.env` rather than overwriting it. Git ignores `.env`; commit only the template, without real credentials. Compose reads these variables and passes database credentials to both services. The app receives its host and port explicitly from Compose; the `.env` file is excluded from the image.
+Edit `.env` and choose local values for `DB_PASSWORD`, `KEYCLOAK_DB_PASSWORD`,
+and `KEYCLOAK_ADMIN_PASSWORD`. Keep an existing `.env` rather than overwriting
+it. Git ignores `.env`; commit only the template, without real credentials.
+Compose passes credentials to their corresponding services. The app receives
+its host and port explicitly from Compose; `.env` is excluded from the image.
+Follow the [Keycloak setup guide](keycloak.md) for realm and client configuration.
+Keycloak configuration does not yet enable authentication in the API or CLI.
 
 ### Database settings
 
@@ -49,7 +55,7 @@ Edit `.env` and choose a local development password. Keep an existing `.env` rat
 
 Host, user, and database names are trimmed and must not be empty or whitespace-only. The password must be present, but its value is preserved exactly; empty and whitespace-only passwords currently pass application settings validation. PostgreSQL has its own authentication and initialization requirements, so choose a nonempty local development password.
 
-Compose maps `DB_USER`, `DB_PASSWORD`, and `DB_NAME` to the image's `POSTGRES_*` initialization variables. The current host port mapping is fixed at `127.0.0.1:5432`; changing `DB_PORT` alone does not change that mapping. The application container uses `DB_HOST=db` and `DB_PORT=5432` on the Compose network. These override the host-oriented settings in `.env`.
+Compose maps `DB_USER`, `DB_PASSWORD`, and `DB_NAME` to the image's `POSTGRES_*` initialization variables. The current host port mapping is fixed at `127.0.0.1:5432`; changing `DB_PORT` alone does not change that mapping. The application container uses `DB_HOST=ticket-desk-db` and `DB_PORT=5432` on the Compose network. These override the host-oriented settings in `.env`.
 
 ### Application settings and factory
 
@@ -86,12 +92,12 @@ With `.env` configured, validate and start the services from the repository root
 ```sh
 docker compose config --quiet
 docker compose up -d --build
-docker compose exec app alembic upgrade head
-docker compose exec app alembic current
+docker compose exec ticket-desk-api alembic upgrade head
+docker compose exec ticket-desk-api alembic current
 docker compose ps
 ```
 
-Compose builds `app` from the Dockerfile and waits for the `db` health check before starting it. Migrations are explicit; neither startup nor the database health check creates application tables. The app has no Compose health check, so an `Up` status only confirms its process is running.
+Compose builds `ticket-desk-api` from the Dockerfile and waits for the `ticket-desk-db` health check before starting it. Migrations are explicit; neither startup nor the database health check creates application tables. The app has no Compose health check, so an `Up` status only confirms its process is running.
 
 Check the API and open its interactive Swagger UI:
 
@@ -104,8 +110,8 @@ Visit <http://127.0.0.1:8000/docs> to create, fetch, approve, and close a ticket
 View logs or rebuild after code changes:
 
 ```sh
-docker compose logs -f app
-docker compose up -d --build app
+docker compose logs -f ticket-desk-api
+docker compose up -d --build ticket-desk-api
 ```
 
 The API package, shared `ticket_desk/types.py`, package metadata/lockfile, README, and Alembic files are copied into the image; there is no bind mount or live reload. The Dockerfile uses `python:3.14-slim`, installs uv through pip, and runs `uv sync --locked --no-dev`. `.dockerignore` excludes local environments, secrets, Git data, caches, and `.tmp` context. Host-side uv and development dependencies are needed for local development/testing, not for running this Compose setup.
@@ -131,7 +137,7 @@ The local workflow was manually verified on November 28, 2026. Persistence acros
 Stop the Compose app first if it is running, because both modes use host port 8000:
 
 ```sh
-docker compose stop app
+docker compose stop ticket-desk-api
 ```
 
 Keep the database running and use `DB_HOST=127.0.0.1` in your local settings.
@@ -227,20 +233,20 @@ docker compose config --quiet
 Start the database in the background. Compose pulls the image if needed:
 
 ```sh
-docker compose up -d db
+docker compose up -d ticket-desk-db
 ```
 
 Inspect the container and its startup logs:
 
 ```sh
 docker compose ps
-docker compose logs --tail 50 db
+docker compose logs --tail 50 ticket-desk-db
 ```
 
 Check whether PostgreSQL is accepting connections. These examples use the username and database name from `.env.example`; replace them if your `.env` uses different values:
 
 ```sh
-docker compose exec db pg_isready -U ticket_desk -d ticket_desk
+docker compose exec ticket-desk-db pg_isready -U ticket_desk -d ticket_desk
 ```
 
 Expect an `accepting connections` message. If initialization is still in progress, check the logs and retry. This is a readiness check, not a password-authentication test.
@@ -248,7 +254,7 @@ Expect an `accepting connections` message. If initialization is still in progres
 Run a simple SQL query inside the container:
 
 ```sh
-docker compose exec db psql -U ticket_desk -d ticket_desk -c "SELECT 1;"
+docker compose exec ticket-desk-db psql -U ticket_desk -d ticket_desk -c "SELECT 1;"
 ```
 
 Expect a single row containing `1`. These commands run the database tools directly inside the container, without an extra shell or local environment-variable expansion. This query uses the container's local database connection and does not verify a connection from the application.
@@ -258,7 +264,7 @@ For a database client running on your computer, use host `127.0.0.1`, port `5432
 Stop the database while keeping its container and data:
 
 ```sh
-docker compose stop db
+docker compose stop ticket-desk-db
 ```
 
 To remove the Compose containers and network while preserving the named database volume:
@@ -267,7 +273,7 @@ To remove the Compose containers and network while preserving the named database
 docker compose down
 ```
 
-Run `docker compose up -d db` to start it again. The `pgdata` named volume preserves development data across container recreation. Adding `--volumes` to `down` deletes that data; do not use it for a normal shutdown.
+Run `docker compose up -d ticket-desk-db` to start it again. The `pgdata` named volume preserves development data across container recreation. Adding `--volumes` to `down` deletes that data; do not use it for a normal shutdown.
 
 PostgreSQL initialization variables only create the user, password, and database when storage is empty. Changing `.env` afterward does not update an existing database account or rename the database.
 
@@ -275,7 +281,7 @@ PostgreSQL initialization variables only create the user, password, and database
 
 Run commands from the repository root with PostgreSQL running. Alembic's online configuration uses the same `Settings` and engine factory as the application, so environment variables override `.env`. Verify that these settings select the intended database.
 
-For the Compose app, use `docker compose exec app alembic upgrade head` and `docker compose exec app alembic current`. For host-side development, apply committed migrations and inspect the revision with:
+For the Compose app, use `docker compose exec ticket-desk-api alembic upgrade head` and `docker compose exec ticket-desk-api alembic current`. For host-side development, apply committed migrations and inspect the revision with:
 
 ```sh
 uv run alembic upgrade head
